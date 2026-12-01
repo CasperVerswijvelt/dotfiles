@@ -18,7 +18,7 @@ subagents do the work. A single-task change does not need you: the feature sessi
   wrote the code. The `my-implementer` that did the last fix wave (or the task, if no
   fixes) also lands it (tick, then the contract's landing step, and the merge only when the
   merge policy allows). Minors-only reviews and version bump commits follow `my-review` and `my-feature-flow`; a minor
-  left unfixed goes in the plan under Follow-ups until close, then in the PR body (the plan file is deleted at close).
+  left unfixed follows the Follow-ups rule in the personal CLAUDE.md (fix, file an issue, or close with a reason in the PR body).
 - **Run the review yourself** as nested agents, by `my-review`.
 - **Product questions and lasting technical choices go up** to the feature session that started you (the lasting choices
   in CLAUDE.md), batched, each with a recommendation and what it changes for Casper. A

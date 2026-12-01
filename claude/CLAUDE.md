@@ -139,7 +139,9 @@ shortest sentence that keeps the reason.
   start feature sessions, never relaying.
 - A plan file is deleted once implemented, in the change that implements it (the last
   task's commit or the plan-close step), so no plan ever reaches the base branch.
-  Open follow-ups go into the PR body.
+  Every leftover from a change is fixed in the PR, filed as an issue in the contract's
+  `Follow-ups:` tracker (real work only, one issue each, linked from the PR body), or closed
+  with a one-line reason in the PR body. Notes that are not real work are not filed.
 - A small fix Casper asks for directly needs no plan: the session starts an implementer.
 
 ## Memory
