@@ -104,7 +104,7 @@ the base if the merge policy allows (through the contract's landing step when it
 push. Run the full gate once first.
 
 **Plan close** is light (on the single-task path the landing implementer does it in its
-landing call and the session only reports): delete the plan file (open follow-ups go in the PR body), point the tracker at what is next, run the
+landing call and the session only reports): delete the plan file (leftovers follow the Follow-ups rule: fixed, filed as linked issues, or closed with a reason in the PR body), point the tracker at what is next, run the
 contract's `Cleanup` command (with none, remove the task's own worktrees and merged
 branches, with `my-worktree-cleanup`'s script). The same cleanup follows a standalone change.
 
@@ -118,7 +118,7 @@ security also gets a closing review at its own close; other plans get none.
 2. A change with a visible UI result ships before/after screenshots in the PR or MR body, shot once at the final reviewed head, per `my-pr-screenshots` (captured with the contract's `Pair tool`).
 3. Rebase on the base and run the full gate once, before the PR or MR. This is the last rebase.
 4. After a `my-review` grade of A- or better, push and open the PR or MR without asking. Never base one on another open PR or MR.
-   Its description ends with a "Local review" section from the `my-review` Report: the grade per round, each blocker, major and minor with how it closed (fixed, waived, kept on purpose with reason), and what was not done (device test, full gate parts not run).
+   Its description ends with a "Local review" section from the `my-review` Report: the grade per round, each blocker, major and minor with how it closed (fixed, waived, kept on purpose with reason, or the issue filed for it), and what was not done (device test, full gate parts not run).
 5. After posting: sync by merging the base in, never force-push. New commits get a
    round-2 review.
 6. Casper merges. Releases follow the Releases rule in `~/dotfiles/claude/CLAUDE.md`, never on the branch.

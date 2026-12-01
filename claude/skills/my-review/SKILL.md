@@ -90,8 +90,7 @@ closes by a fix or by Casper's explicit waiver, which becomes a filed issue.
 ## Rounds
 
 At most two. A review with only minor findings gets one fix wave (a fresh implementer) for the
-minors; no verifier follows, the fix wave's own report closes them, and there is no round 2. A minor that cannot be fixed cheaply stays a follow-up, noted in the plan under
-Follow-ups and in the PR's Local review section with its reason. A fix wave for a blocker or
+minors; no verifier follows, the fix wave's own report closes them, and there is no round 2. A minor that cannot be fixed cheaply follows the Follow-ups rule in the personal CLAUDE.md (an issue linked from the PR body, or closed with a reason in the Local review section). A fix wave for a blocker or
 major also fixes the open minors, and the round-2 verifier (run only after a blocker or major fix wave) checks them with the rest. Round 2 is a full review only when the fix wave touched concurrency, sync or
 ordering code; otherwise one verifier confirms the named findings are fixed. When every finding will be fixed anyway, skip verify and
 judge and send the findings straight to the fix. Round 2 reviews only the fix commits plus the open findings (fixed, not

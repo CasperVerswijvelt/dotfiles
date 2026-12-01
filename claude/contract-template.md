@@ -26,6 +26,7 @@ genuine exceptions, and never restates a generic rule from the personal config.
 - Versioning: bump only on main when releasing
 - Decisions log: docs/decisions.md   # product decisions and project-specific lasting choices only; never generic workflow rules
 - Status page: <artifact url>   # optional; without it the feature session lists what needs Casper in chat
+- Follow-ups: GitHub issues via `gh issue create`, one each, linked from the PR body   # where leftover real work is filed; default: the host's issue tracker
 - Review pitfalls: <blockers and majors specific to this project, or the file that lists them>
 - Extra review areas: <name: what it covers>
 - Lasting choices: <extra areas beyond CLAUDE.md's list, e.g. device protocol>   # optional
