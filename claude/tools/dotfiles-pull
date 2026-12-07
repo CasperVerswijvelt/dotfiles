@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# dotfiles-pull [repo]: SessionStart hook. Fast-forward the dotfiles repo (default ~/dotfiles).
+# Silent when current, ahead, offline or without an upstream. When it cannot catch up, prints a
+# systemMessage JSON line (shown to the user) saying why. Always exits 0.
+repo="${1:-$HOME/dotfiles}"
+g() { git -C "$repo" "$@"; }
+
+warn() {
+  python3 -c 'import json,sys; print(json.dumps({"systemMessage": sys.argv[1]}))' "dotfiles: $1"
+  exit 0
+}
+
+g fetch -q >/dev/null 2>&1 || exit 0
+counts=$(g rev-list --left-right --count 'HEAD...@{u}' 2>/dev/null) || exit 0
+read -r ahead behind <<<"$counts"
+[ "${behind:-0}" -gt 0 ] || exit 0
+
+if [ "$ahead" -gt 0 ]; then
+  warn "$(g rev-parse --abbrev-ref HEAD) has diverged from origin ($ahead local, $behind upstream commits)"
+fi
+
+if err=$(g pull --ff-only -q 2>&1); then
+  exit 0
+fi
+files=$(g diff --name-only HEAD '@{u}' 2>/dev/null | while read -r f; do
+  [ -n "$(g status --porcelain -- "$f")" ] && echo "$f"
+done | paste -sd, - | sed 's/,/, /g')
+if [ -n "$files" ]; then
+  warn "startup pull failed: local changes to $files block the fast-forward"
+fi
+warn "startup pull failed: $(printf '%s' "$err" | head -n1)"

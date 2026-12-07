@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "git -C ~/dotfiles pull --ff-only -q >/dev/null 2>&1 || true",
+            "command": "~/dotfiles/claude/tools/dotfiles-pull",
             "timeout": 10
           }
         ]
