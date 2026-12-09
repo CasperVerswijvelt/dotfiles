@@ -16,6 +16,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
   contract's tracker, plans and git state (log, status, branch) are fine. A step outside
   a plan goes to a `my-implementer`. Hardware and live-device work too: an agent does it
   (see Verifying in `CLAUDE.md`), never this session hands-on.
+  More than about 10 own Bash calls on one topic (triage, digging, log reading) goes to a `my-scout`.
 - Start agents by size, after the plan is shipped. A single-task feature or a look-and-feel loop: a `my-implementer`,
   then a `my-reviewer` directly. A plan with several tasks: a `my-orchestrator`. Its prompt
   points at the contract and the plan and does not restate gates, close steps or merge policy.
