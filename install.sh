@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Symlink the Claude and OpenCode config in this repo into ~/.claude and ~/.config/opencode.
+# Symlink the Claude and OpenCode config in this repo into ~/.claude, every extra Claude
+# config dir (~/.claude-*, marked by a .claude.json file) and ~/.config/opencode.
 # Idempotent. Never deletes user files: a real file or directory in the way is moved to
 # ~/.dotfiles-backup/<timestamp>/. It removes only stale symlinks that point into this
 # repo (renamed or deleted skills and agents, old .bak links).
@@ -28,7 +29,6 @@ if [ -n "$GD" ] && [ "$GD" != "$GC" ]; then
 fi
 
 SRC="$ROOT/claude"
-DEST="$HOME/.claude"
 TS="$(date +%Y%m%d%H%M%S)"
 BACKUP="$HOME/.dotfiles-backup/$TS"
 MANAGED=$'\n'
@@ -111,25 +111,49 @@ prune() {
   done
 }
 
+# Link the Claude config into config dir $1 and prune stale links there.
+install_claude() {
+  local DEST="$1" d f sub
+  say "claude  $DEST"
+  # A whole-directory link into the repo would make per-item links land inside the repo.
+  for sub in skills agents output-styles; do
+    if [ -L "$DEST/$sub" ] && into_repo "$DEST/$sub"; then
+      say "unlink  $DEST/$sub (whole-directory link into the repo)"
+      run rm "$DEST/$sub"
+    fi
+  done
+  run mkdir -p "$DEST/skills" "$DEST/agents" "$DEST/output-styles"
+
+  link "$SRC/CLAUDE.md" "$DEST/CLAUDE.md"
+  link "$SRC/settings.json" "$DEST/settings.json"
+  for d in "$SRC"/skills/*/; do
+    d="${d%/}"
+    link "$d" "$DEST/skills/$(basename "$d")"
+  done
+  for f in "$SRC"/agents/*.md; do
+    link "$f" "$DEST/agents/$(basename "$f")"
+  done
+  for f in "$SRC"/output-styles/*.md; do
+    link "$f" "$DEST/output-styles/$(basename "$f")"
+  done
+
+  # Mods load through CLAUDE_CODE_PLUGIN_DIRS in settings.json, which points into this link.
+  link "$SRC/mods" "$DEST/mods"
+
+  prune "$DEST"
+  prune "$DEST/skills"
+  prune "$DEST/agents"
+  prune "$DEST/output-styles"
+}
+
+# Extra Claude config dirs (e.g. a work account via CLAUDE_CONFIG_DIR) share the same setup.
+CLAUDE_DESTS=("$HOME/.claude")
+for x in "$HOME"/.claude-*; do
+  [ -d "$x" ] && [ ! -L "$x" ] && [ -f "$x/.claude.json" ] && CLAUDE_DESTS+=("$x")
+done
+
 [ "$DRY" = 1 ] && say "Dry run: nothing is changed."
-run mkdir -p "$DEST/skills" "$DEST/agents" "$DEST/output-styles"
-
-link "$SRC/CLAUDE.md" "$DEST/CLAUDE.md"
-link "$SRC/settings.json" "$DEST/settings.json"
-for d in "$SRC"/skills/*/; do
-  d="${d%/}"
-  link "$d" "$DEST/skills/$(basename "$d")"
-done
-for f in "$SRC"/agents/*.md; do
-  link "$f" "$DEST/agents/$(basename "$f")"
-done
-
-for f in "$SRC"/output-styles/*.md; do
-  link "$f" "$DEST/output-styles/$(basename "$f")"
-done
-
-# Mods load through CLAUDE_CODE_PLUGIN_DIRS in settings.json, which points into this link.
-link "$SRC/mods" "$DEST/mods"
+for x in "${CLAUDE_DESTS[@]}"; do install_claude "$x"; done
 
 # The Claude config references the repo as ~/dotfiles.
 if [ "$(rp "$HOME/dotfiles")" != "$ROOT" ]; then
@@ -145,10 +169,6 @@ link "$SRC/CLAUDE.md" "$HOME/.config/opencode/AGENTS.md"
 link "$ROOT/opencode/opencode.json" "$HOME/.config/opencode/opencode.json"
 link "$ROOT/opencode/plugins" "$HOME/.config/opencode/plugins"
 
-prune "$DEST"
-prune "$DEST/skills"
-prune "$DEST/agents"
-prune "$DEST/output-styles"
 prune "$HOME/.config/opencode"
 
 run git -C "$ROOT" config core.hooksPath .githooks

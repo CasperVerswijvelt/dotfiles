@@ -10,7 +10,7 @@ symlinked into place.
 | `claude/` | Claude Code config: `CLAUDE.md`, `settings.json`, `agents/`, `skills/`, `mods/`, `contract-template.md`, `scripts/`. |
 | `opencode/` | OpenCode config (`opencode.json`) and plugins. |
 | `.githooks/` | `post-commit` and `post-merge` hooks that run `install.sh --quiet` (links and OpenCode agents stay in sync), and a `pre-commit` hook that validates and tests the `agent-tree` mod. |
-| `install.sh` | Symlinks everything into `~/.claude` and `~/.config/opencode`. |
+| `install.sh` | Symlinks everything into `~/.claude`, every extra Claude config dir and `~/.config/opencode`. Test: `tests/install.test.sh`. |
 
 ## Install
 
@@ -24,7 +24,7 @@ git clone <this repo> ~/dotfiles
 
 The installer:
 
-- links `CLAUDE.md`, `settings.json`, each skill and each agent into `~/.claude`
+- links `CLAUDE.md`, `settings.json`, each skill and each agent into `~/.claude` and into every extra Claude config dir (`~/.claude-*` that contains a `.claude.json`, e.g. a work account used via `CLAUDE_CONFIG_DIR`); a whole-directory link into the repo at `skills`, `agents` or `output-styles` there is replaced by a real directory with per-item links; other folders are left alone
 - links `claude/mods` as `~/.claude/mods`; `settings.json` loads `agent-tree` from there (`CLAUDE_CODE_PLUGIN_DIRS`, `~` is expanded, `$HOME` is not)
 - links the repo to `~/dotfiles` if it lives elsewhere, since the config refers to that path
 - links `CLAUDE.md` as `~/.config/opencode/AGENTS.md`, plus `opencode.json` and `plugins/`
