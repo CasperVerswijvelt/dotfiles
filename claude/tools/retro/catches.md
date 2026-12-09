@@ -116,6 +116,20 @@ gate, and any other named check.
 | 2026-11-08 | gym-app + Sonority | per-consumer bump reviews | 15 reviews of casper_ui version bumps ($1.8): {findings: []} or minors on the bump diff, nothing real | nil |
 | 2026-11-08 | gym-app + Sonority | gate / tests | about 25 failing full runs in the window were all test updates after a deliberate UI change or TDD red; no failure was a real bug | nil |
 | 2026-11-08 | gym-app + Sonority + casper-ui | summary | 66 review reports with a grade: 0 blockers, 10 B round 1 (1 to 3 majors each), 27 A with zero majors | minor |
+| 2026-12-08 | Sonority | correctness and security review | PR 286 `_clean` threw RangeError on the public unauthenticated hello (found by 2 reviewers), 8 MiB frames and unbounded speakers on the relay (judge major), ws payload cap bounds nothing, log coalescing mixed speakers | blocker |
+| 2026-12-08 | Sonority | all-areas review | fitter optimisation (#263) was 6x faster but up to 7.4 dB off between fit points, found by measuring 209 curves; round 2 found a new major in the fix | blocker |
+| 2026-12-08 | Sonority | all-areas review | Sub delay hide: an unread Sub still showed Delay, the ticket's problem reachable (unread-Sub state untested) | major |
+| 2026-12-08 | Sonority | all-areas review | EQ page: Apply stayed enabled after a partial apply (2 majors); #269 re-read picked an offline speaker, about 100 s stall | major |
+| 2026-12-08 | Sonority | plan-close review (whole branch) and judge | pair-HT shortcut sheets confirmable while a tuning read was pending, clearing a tuning with no warning; judge overruled a REFUTED verifier | major |
+| 2026-12-08 | Sonority | round-2 verifier | casper_ui roll-start fade: leaving glyph popped (new major in fixed code); umik-bridge Recorder lock race | major |
+| 2026-12-08 | Sonority | plan review (16 plans) | every plan had wrong facts or blocking gaps (sealed class across files, ProgramArguments index shift, outbox PutSettings); none left for the implementer | major |
+| 2026-12-08 | Sonority | live check (hardware) | PR 258 retests: stale definition not removed (zone currently active), swap plus add needed a re-issue; fixed and re-verified live | major |
+| 2026-12-08 | Sonority | TalkBack pass (T4) | EQ sliders read in thumb-height order, axis labels extra stop, unlabelled controls, 5+ bugs fixed in T5a/T5b | major |
+| 2026-12-08 | Sonority | audit pre-build and final (46 agents, $35.6) | 0 majors; real fixes: cert pinned to dialled IP, rename wiped an apply token, one busy guard for all bond ops | minor |
+| 2026-12-08 | Sonority | review of merges of main (15) and casper_ui bumps (3) | all A, no findings, about $7.4 | nil |
+| 2026-12-08 | Sonority | round-2 verifier on minors-only fixes | 9 verifiers, $1.3, nothing found | nil |
+| 2026-12-08 | dev-workspace | correctness review | T9 Z2M sensor stayed available with the bridge down, so one alert named all 46 devices | major |
+| 2026-12-08 | gym-app | plan review | profile plan: old queued PutSettings would throw FormatException on upgrade, 3 majors | major |
 
 ## Escaped
 
@@ -155,3 +169,9 @@ would have caught.
 | 2026-11-08 | gym-app | weight stepper in the workout screen lacked its fixed decimals (0e031650) | Casper | a test of a stepper in the workout screen with a whole-number weight | existing (no check caught it) |
 | 2026-11-08 | Sonority | PR 213 carried scan-first apply and scan-error flow, unrelated to the UI overhaul; Casper had it split into #214 | Casper | an architecture or scope reviewer comparing the diff to the ticket | existing (no review flagged scope) |
 | 2026-11-08 | Sonority | PR 213 first opened from gym-app's UI branch (#208 and #209 combined); Casper: revert and reopen, a 103 min orchestrator at about $1.25 | Casper | a plan step stating who merges which PRs | existing (no check) |
+| 2026-12-08 | Sonority | 0.12.0 release CI red (v0.12.0-3): 6 Linux-only contrast test failures from the accessibility plan's pixel-sampling check, rebuilds -4 and -5 plus a casper_ui v0.8.1 fix, about $2 and 4 agents | CI failure mail to Casper | the contrast tests run once on Linux before the plan closed | existing (gate runs on macOS only) |
+| 2026-12-08 | Sonority | #303 release build broke on lint 32.3 (AGP 9.3.1) after the Flutter 3.50 plan; a local full appbundle build passed, only the lint task fails | release CI | an Android lint task in the plan's gate | existing (no check) |
+| 2026-12-08 | Sonority | #300 height-capable bars (Arc Ultra) failed "didn't join" after the bond landed; the live rig had only a Beam Gen 2 | a user diagnostics bundle | a live or fake-bar test with a height-token bar written with #258 | existing (live retests ran on a bar without height) |
+| 2026-12-08 | Sonority | Sub-has-no-delay (29aa6883, 1a708c6e) built and reviewed (unread-Sub major), reverted 3 days later; EQ "Apply enables only on a real change" took 2 majors before #265 pinned it always on | Casper (reverts) | a spec question to Casper before the build | existing (no check) |
+| 2026-12-08 | Sonority | EQ guide: after 11 mockup rounds the built guide needed about 8 more commits (page slide, Back/Next, menu centring, swipe distance, demo auto-open) | Casper on the preview | one whole-flow mockup on the real UI before the build | existing (mockups were per option) |
+| 2026-12-08 | Sonority | iOS 27 launch crash (missing UIScene manifest, #298) reached main after the Xcode 27 switch (#281); Casper says no released version had it | the iOS 27 simulator repro (trigger unclear, unverified) | an iOS 27 simulator launch step in the Xcode 27 task | existing (no check) |

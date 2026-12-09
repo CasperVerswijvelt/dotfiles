@@ -26,6 +26,8 @@ there are no blockers or majors; the grade then follows from the minor count. A 
 gets no closing review.
 Reviewers read code and, when given, the before/after pair, not a full capture folder or the author's notes.
 
+No review for a clean merge of the base into a branch (no conflict resolved by hand) or a dependency pin bump (a consumer bumping a pinned dependency version, not the release version bump); the full gate before the PR still runs. A merge with hand-resolved conflicts is reviewed.
+
 1. **Areas**, in parallel, one `my-reviewer` each (Sonnet), blind to each other:
    - **correctness**: logic, state, async, error paths, data loss, trust boundaries.
    - **architecture**: layering, reuse of existing helpers, over-engineering, dead code.
