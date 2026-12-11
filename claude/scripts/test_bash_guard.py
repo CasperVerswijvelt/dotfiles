@@ -52,6 +52,15 @@ CASES = [
     ("rm ../x", None),
     ("rm game/x", None),
     ("rm --no-preserve-root -rf " + WT + "/x", None),
+    (f"rm -rf {WT}/n//", None),
+    (f"rm -rf {WT}/n/.", None),
+    (f"rm -rf {WT}/n/./", None),
+    (f"rm -rf {WT}/./n", None),
+    (f"rm -rf {WT}/n/", None),
+    ("rm -rf /private/tmp/claude-501/./x/y", None),
+    (f"rm -rf {WT}/n/.g*", None),
+    (f"rm -rf {WT}/n/.[!.]*", None),
+    (f"rm -rf {WT}/n/.*", None),
     ("git status", None),
     ("ls " + WT, None),
 ]
@@ -71,6 +80,18 @@ class BashGuardTest(unittest.TestCase):
             self.assertEqual(got, want, cmd)
             if out:
                 self.assertTrue(out["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_symlink_escape_passes(self):
+        d = "/private/tmp/claude-501/lnk-test-guard"
+        os.makedirs("/private/tmp/claude-501", exist_ok=True)
+        if os.path.lexists(d):
+            os.remove(d)
+        os.symlink("/Users", d)
+        try:
+            cmd = f"rm -rf {d}/a/b"
+            self.assertIsNone(run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})))
+        finally:
+            os.remove(d)
 
     def test_deny_reason(self):
         out = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cd /x && make"}}))
