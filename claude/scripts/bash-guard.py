@@ -4,6 +4,7 @@
 Everything else passes through (no output) so the normal permission flow applies.
 """
 import json
+import os
 import re
 import sys
 
@@ -80,11 +81,7 @@ def split(cmd):
     return [s for s in segs if s], ok
 
 
-def safe_target(t):
-    if "\0" in t:  # quoted glob char: still fine as a literal, but strip the marker
-        t = t.replace("\0", "")
-    if not t.startswith("/") or ".." in t or "{" in t:
-        return False
+def _inside(t):
     for rx in (WORKTREE, TMP):
         m = rx.match(t)
         if m:
@@ -93,6 +90,23 @@ def safe_target(t):
                 return False  # need session dir below claude-501/<x>/
             return not any(p.startswith(".git") for p in rest.split("/"))
     return False
+
+
+def safe_target(t):
+    t = t.replace("\0", "")  # quoted glob marker: literal, strip it
+    if not t.startswith("/") or ".." in t or "{" in t:
+        return False
+    segs = t.split("/")[1:]
+    if any(p in ("", ".") for p in segs):
+        return False  # empty or dot segment: normalisation tricks
+    if any(p.startswith(".") and any(c in p for c in "*?[") for p in segs):
+        return False  # dot-globs reach .git
+    if not _inside(t):
+        return False
+    # symlinks: resolve the longest non-glob prefix (may not exist yet) and recheck
+    k = next((i for i, p in enumerate(segs) if any(c in p for c in "*?[")), len(segs))
+    real = os.path.realpath("/" + "/".join(segs[:k]))
+    return _inside("/".join([real] + segs[k:]))
 
 
 def safe_rm(seg):
