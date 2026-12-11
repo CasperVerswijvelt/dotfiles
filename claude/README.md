@@ -51,6 +51,8 @@ Other skills fire on their own descriptions: `my-feature-flow` (starting a chang
 and what to turn off. `claude/scripts/tool-usage.py` counts MCP and skill calls over the last N days.
 `claude/scripts/agent-guard.py` is a PreToolUse hook that denies Opus on `my-implementer` and `my-scout` and denies `general-purpose` agents.
 
+`claude/scripts/bash-guard.py` is a PreToolUse hook on Bash. It denies `cd`/`pushd` followed by more commands, and allows `rm` without a prompt when every target is an absolute path inside an agent worktree or the claude tmp dir. Everything else passes through.
+
 ## What lives where
 
 | Dotfiles (generic, this repo) | Project repo |
