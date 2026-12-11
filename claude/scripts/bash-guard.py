@@ -88,13 +88,13 @@ def _inside(t):
             rest = m.group(1)
             if rx is TMP and "/" not in rest.strip("/"):
                 return False  # need session dir below claude-501/<x>/
-            return not any(p.startswith(".git") for p in rest.split("/"))
+            return not any(p.lower().startswith(".git") for p in rest.split("/"))
     return False
 
 
 def safe_target(t):
     t = t.replace("\0", "")  # quoted glob marker: literal, strip it
-    if not t.startswith("/") or ".." in t or "{" in t:
+    if not t.startswith("/") or ".." in t or "{" in t or "[" in t:
         return False
     segs = t.split("/")[1:]
     if any(p in ("", ".") for p in segs):
