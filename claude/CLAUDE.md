@@ -56,6 +56,10 @@ with a commit. No pgrep loops. Heavy runs (app test suites,
 full builds) go through `~/dotfiles/claude/tools/heavy-slot`, which queues them (slots scale with RAM and cores) and
 gives up after about 5 min with "machine busy, run again": then just run the command again. Subagents have no Monitor, and macOS has no `timeout`. Never
 poll with `sleep`. Never `sed -i`: use Edit or python3.
+Network probes and other clients that read stdin (`openssl s_client`, `nc`, `telnet`) always get
+`</dev/null` and a time limit, so they cannot outlive the session: prefix `perl -e 'alarm 20; exec @ARGV'`
+(works on macOS) or use the tool's own timeout flag. `</dev/null` is needed either way. The perl alarm
+only covers the command it execs directly, not a pipeline or a `bash -c` wrapper.
 
 Plain, separate commands with absolute paths. Keep `cd` out of the command doing the
 work, and never `cd` outside your worktree. Build paths without a nested `$(git ...)`,
