@@ -18,7 +18,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 - On "Ship the plan" (or similar): commit the plan on the feature's own branch (named by the contract's rules, cut from the base branch) and push it without opening a PR. Tasks are cut from that branch and merge into it; the feature merges to the base at close with the plan deleted.
 - Start agents by size after that, per `my-feature-flow`. The prompt points at the contract and the plan and does not restate gates, close steps or merge policy.
   Agents' questions come to this session: answer them with Casper here. The plan's closing agents do the close steps; this session then ends with "Done, close this session" or the list of what is left.
-- Scope each agent you start to finish in one context, under about 100k tokens (as `my-orchestrator` does for its tasks). Visual or look work gets an independent review each round, never a self-graded one.
+- Size each agent you start to finish in one context (task size in `my-feature-flow`). Visual or look work: a fresh critique agent checks each round against the stored references, never the agent that made it.
 - A small fix Casper asks for directly needs no plan: start a `my-implementer`.
 - When nothing is open for Casper, continue in the same turn. A go-ahead is not a decision:
   never end a turn with "next is X, unless you want to change something" or similar. "Ship the
