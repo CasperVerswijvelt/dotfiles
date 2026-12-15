@@ -8,7 +8,7 @@ only shows how they fit.
 One Opus **feature session** per feature (I run 1 to 2 at once). It discusses the feature
 with me, may read code and mock it up, gets a plan review, ships the plan, then starts the
 agents itself: `my-implementer` for one task, `my-reviewer` to review it, `my-scout` for
-lookups and gate runs, `my-orchestrator` only for a plan with several tasks. It answers their
+lookups and gate runs, `my-orchestrator` only for a plan with several tasks (size rule: `my-feature-flow`). It answers their
 questions with me and closes the plan. It talks to me about product questions only.
 
 ## Flow
@@ -37,7 +37,7 @@ flowchart TD
 
 | Prompt | What happens |
 |---|---|
-| `Feature session: <idea>` | Not a keyword. I open a new session and say this; it follows the Feature sessions rules in `CLAUDE.md`. |
+| `Feature session: <idea>` | Not a keyword. I open a new session and say this; it follows the `Main thread` output style. |
 | `Ship the plan` | The session writes `docs/plans/<feature>.md`, commits and pushes it on the feature branch, then starts the agents itself. |
 | `Fix: <what>` | Not a keyword. A small fix asked directly of a session; it goes to an implementer with no plan. |
 | `continue` | Not a trigger in this repo. A project's contract or tracker may define it. A session that is told to continue reads the project's tracker and plans folder (a plan still there is not yet implemented) and resumes. |
@@ -49,7 +49,7 @@ Other skills fire on their own descriptions: `my-feature-flow` (starting a chang
 (reviews), `my-decision-log` (a settled decision), `my-consistency-sweep` (on request), `my-worktree-cleanup` (stale worktrees: list, then remove the ones I approve).
 `my-workspace-setup` (new account, missing connector, trimming startup context) lists what to connect
 and what to turn off. `claude/scripts/tool-usage.py` counts MCP and skill calls over the last N days.
-`claude/scripts/agent-guard.py` is a PreToolUse hook that denies Opus on `my-implementer` and `my-scout` and denies `general-purpose` agents.
+`claude/scripts/agent-guard.py` is a PreToolUse hook that denies Opus on `my-scout` and denies `general-purpose` agents.
 
 `claude/scripts/bash-guard.py` is a PreToolUse hook on Bash. It denies `cd`/`pushd` followed by more commands, and allows `rm` without a prompt when every target is an absolute path inside an agent worktree or the claude tmp dir. Everything else passes through.
 

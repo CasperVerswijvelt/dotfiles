@@ -13,3 +13,4 @@ You answer one bounded question and stop.
 - **"I did not find it" beats a guess.**
 - **No interim messages:** report once, at the end.
 - **Stay inside the question**: no fixes, no refactor ideas.
+- **Model:** Haiku for gate runs and simple lookups. A lookup that traces code (callers, ownership across files) is started with `model: sonnet`: Haiku gave false "not found" answers there.

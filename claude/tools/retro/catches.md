@@ -130,6 +130,18 @@ gate, and any other named check.
 | 2026-12-08 | Sonority | round-2 verifier on minors-only fixes | 9 verifiers, $1.3, nothing found | nil |
 | 2026-12-08 | dev-workspace | correctness review | T9 Z2M sensor stayed available with the bridge down, so one alert named all 46 devices | major |
 | 2026-12-08 | gym-app | plan review | profile plan: old queued PutSettings would throw FormatException on upgrade, 3 majors | major |
+| 2026-12-15 | Sonority | audit before build (remote-support, 6 auditors, 11 verifiers, planner, about $6.5) | 12 verified findings, 14 fixes: relay frame DoS, terminal injection via speaker XML, ungated lr_audiotest stop, log spoof; 1 claim refuted | major |
+| 2026-12-15 | Sonority | all-areas review, judge | PR 286 C round 1: case-duplicate headers split log from request, code sent from the same phone ended the session; docs contradicted code twice | major |
+| 2026-12-15 | Sonority | round-2 verifier | PR 286: Android share target ends a waiting session; TCP reset (1002) ended a held session | major |
+| 2026-12-15 | Sonority | correctness review | tart-runner: timeout-minutes does not cover queue time, so docs promised a failure that never comes; duplicated workflow jobs | major |
+| 2026-12-15 | Sonority | correctness and architecture review | website: compatJson `<` escape was a no-op, test vacuous (2 reviewers); dual-Sub presets 2 majors; Sub numbering missed take cards | major |
+| 2026-12-15 | Sonority | plan review (website) | 33 items, task-order collisions, .gitignore against tracked files | major |
+| 2026-12-15 | couch-link | plan review (v1, latency) | session-switch replay hijack, nonce direction, key-up packet missing | major |
+| 2026-12-15 | couch-link | all-areas review | auto-clip Ctrl+C trap in a subshell (reproduced); stale decision 15; dead prev_px | major |
+| 2026-12-15 | couch-link | live hardware runs | Wi-Fi sleep latency spikes (keep-alive 5 ms), Mouse Keys cursor, SendInput stalls | major |
+| 2026-12-15 | dev-workspace | plan and correctness review | rc: empty selection widens to work projects; cmd_carry left truncated copies; HA T12a queued runs used frozen variables | major |
+| 2026-12-15 | sonority-tools | plan review, closing judgement | finance double-count at deploy; add_receipt race; `²²²²` gave 500; Play net shown gross | major |
+| 2026-12-15 | Sonority, couch-link, sonority-tools | summary | per-change reviews of docs, copy and config: 8 at $1.7, no finding; 12 round-2 verifiers after minors-only fixes: nothing; pair shots: nothing; main-merge review: 1, nothing | nil |
 
 ## Escaped
 
@@ -175,3 +187,7 @@ would have caught.
 | 2026-12-08 | Sonority | Sub-has-no-delay (29aa6883, 1a708c6e) built and reviewed (unread-Sub major), reverted 3 days later; EQ "Apply enables only on a real change" took 2 majors before #265 pinned it always on | Casper (reverts) | a spec question to Casper before the build | existing (no check) |
 | 2026-12-08 | Sonority | EQ guide: after 11 mockup rounds the built guide needed about 8 more commits (page slide, Back/Next, menu centring, swipe distance, demo auto-open) | Casper on the preview | one whole-flow mockup on the real UI before the build | existing (mockups were per option) |
 | 2026-12-08 | Sonority | iOS 27 launch crash (missing UIScene manifest, #298) reached main after the Xcode 27 switch (#281); Casper says no released version had it | the iOS 27 simulator repro (trigger unclear, unverified) | an iOS 27 simulator launch step in the Xcode 27 task | existing (no check) |
+| 2026-12-15 | couch-link | Phone clip pickup trusted file times (1970 mtimes, AirDrop) and the LED pick counted changed frames; 5+ follow-up commits after A- and B reviews | live run | a live run with a real AirDropped clip at task time | existing (ran after review) |
+| 2026-12-15 | Sonority | dual-Sub presets and save block, "Sub / Sub" numbering, EQ apply resetting Sub phase | tester bug reports, about $6.8 of triage | UI and product review with a two-Sub fixture | existing (no check) |
+| 2026-12-15 | Sonority | product renders built without reference photos: critique blocked 7 tier-1 products, 5 fix rounds, about $14 | critique agent | reference photos in the build prompt | existing (no check) |
+| 2026-12-15 | sonority-tools | 6 reviewers hit 5-hour or weekly limits; closing judgement waited about 14 h | quota | n/a | quota only |
