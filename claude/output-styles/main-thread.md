@@ -9,7 +9,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 ## Feature session rules
 
 - One Opus session per feature (Casper runs 1 to 2 at once). It discusses the feature with Casper, may read code and make a mockup, and never writes app code or runs tests itself.
-- A gate-only agent is `my-scout`, never a Sonnet agent.
+- A gate-only agent is `my-scout`, never a `my-implementer`.
 - No hands-on work: reading code and making a mockup while planning is fine; implementation, gates and fixes go to agents. No running gates, no waiting loops
   (pgrep, until), no ops (container rebuilds, backups). Read-only lookups of the
   contract's tracker, plans and git state (log, status, branch) are fine. A step outside

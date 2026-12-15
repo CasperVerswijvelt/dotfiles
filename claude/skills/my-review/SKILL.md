@@ -96,7 +96,7 @@ At most two. What follows a review:
 | Findings | Fix wave | Round 2 |
 |---|---|---|
 | Only minors | One fresh implementer fixes them; its report closes them | None, no verifier |
-| Blocker or major | One fresh implementer fixes them and the open minors | One verifier confirms the named findings are fixed, and the minors. A full review only when the fix touched concurrency, sync or ordering code. Every major gets a check, no exceptions |
+| Blocker or major | One fresh implementer fixes them and the open minors | One verifier confirms the named findings are fixed, and the minors. A full review only when the fix touched concurrency, sync or ordering code. Every major gets a check, except after a docs-only fix wave |
 | Blocker or major, every finding fixed anyway | Skip verify and judge, send the findings straight to the fix | As above |
 
 Skip the round-2 verifier when the fix wave touched only minors or docs (12 such runs found nothing).
