@@ -11,7 +11,7 @@ areas) comes from the project's `## Workflow contract` and the files it points t
 
 ## Running it
 
-The orchestrator runs it as nested `my-reviewer` agents, never inline in a context that
+The agent that starts the review (the orchestrator or the feature session) runs the area reviewers, verifiers and judge, each a `my-reviewer` (Opus; a reviewer has no Agent tool, so it cannot start the others). Never inline in a context that
 wrote the code. Each agent's prompt holds only the refs (`base...head`), the ticket and
 the approved approach and, when Casper asked for shots, the pair paths: never the author's rationale or a hint where to look. Commit first.
 
@@ -28,11 +28,11 @@ Reviewers read code and, when given, the before/after pair, not a full capture f
 
 No review for a clean merge of the base into a branch (no conflict resolved by hand) or a dependency pin bump (a consumer bumping a pinned dependency version, not the release version bump); the full gate before the PR still runs. A merge with hand-resolved conflicts is reviewed.
 
-1. **Areas**, in parallel, one `my-reviewer` each (Sonnet), blind to each other:
+1. **Areas**, in parallel, one `my-reviewer` each, blind to each other:
    - **correctness**: logic, state, async, error paths, data loss, trust boundaries.
    - **architecture**: layering, reuse of existing helpers, over-engineering, dead code.
      Also the gate and docs checks: cite the gate result you are given (fast for a
-     task review, full for the final review); never run the full suite. A targeted test to check a finding is fine. Docs and changelog in step with the change.
+     task review, full for the final review). Docs and changelog in step with the change.
    - **UI and product** (one area, also where the contract names ui and product as
      extra areas): UI at every supported size, the project's UI rules, copy and l10n.
      Use it as a first-time user would. Can everything created be used? Does
@@ -50,7 +50,7 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
    the cited lines and the diff, and tries to refute it; minors get none. Its verdict is
    confirmed, refuted (with evidence) or unconfirmed; only confirmed counts, the others
    are reported.
-3. **Judge**: one `my-reviewer` spawned on Opus. It merges duplicates, drops
+3. **Judge**: one `my-reviewer`. It merges duplicates, drops
    out-of-scope findings into follow-ups, checks severities against this skill and
    computes the grade. It reads each verifier's verdict body, not only the verdict
    word: a body that contradicts its word (REFUTED over text confirming the finding)
@@ -91,15 +91,19 @@ closes by a fix or by Casper's explicit waiver, which becomes a filed issue.
 
 ## Rounds
 
-At most two. A review with only minor findings gets one fix wave (a fresh implementer) for the
-minors; no verifier follows, the fix wave's own report closes them, and there is no round 2. A minor that cannot be fixed cheaply follows the Follow-ups rule in the personal CLAUDE.md (an issue linked from the PR body, or closed with a reason in the Local review section). A fix wave for a blocker or
-major also fixes the open minors, and the round-2 verifier (run only after a blocker or major fix wave) checks them with the rest. Round 2 is a full review only when the fix wave touched concurrency, sync or
-ordering code; otherwise one verifier confirms the named findings are fixed. When every finding will be fixed anyway, skip verify and
-judge and send the findings straight to the fix. Round 2 reviews only the fix commits plus the open findings (fixed, not
-fixed, regressed); new blockers count anywhere, new majors only in fixed code, no
-minors. Every major gets a round-2 check, no exceptions. When round 2 finds a new major in
-the fixed code, allow one more local fix plus an independent verifier; if it is still open,
-it goes to Casper as a decision. Anything else still open after round 2 goes to Casper as a decision.
+At most two. What follows a review:
+
+| Findings | Fix wave | Round 2 |
+|---|---|---|
+| Only minors | One fresh implementer fixes them; its report closes them | None, no verifier |
+| Blocker or major | One fresh implementer fixes them and the open minors | One verifier confirms the named findings are fixed, and the minors. A full review only when the fix touched concurrency, sync or ordering code. Every major gets a check, no exceptions |
+| Blocker or major, every finding fixed anyway | Skip verify and judge, send the findings straight to the fix | As above |
+
+Skip the round-2 verifier when the fix wave touched only minors or docs (12 such runs found nothing).
+
+A minor that cannot be fixed cheaply follows the Follow-ups rule in the personal CLAUDE.md (an issue linked from the PR body, or closed with a reason in the Local review section).
+
+Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. Anything else still open after round 2 goes to Casper as a decision.
 
 ## Report
 

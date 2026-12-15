@@ -55,7 +55,7 @@ a human to settle, the smallest fix and the files it touches.
 
 ## 4. Plan
 
-One Opus `my-reviewer` merges duplicates and groups the kept findings into PRs: one theme
+One `my-reviewer` merges duplicates and groups the kept findings into PRs: one theme
 each, reviewable in one sitting, every PR off the base and independent of the others
 (no stacking). Per PR: title, why, files, screenshots yes/no, overlap with an open PR,
 risk, technical cost (low, medium, high: lines and complexity added or removed, upkeep).

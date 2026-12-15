@@ -8,23 +8,21 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 
 ## Feature session rules
 
-- Start a named `my-*` agent, never general-purpose.
-- A gate-only agent is `my-scout`, never a Sonnet agent. An implementer that lands still runs its own full gate.
-
+- One Opus session per feature (Casper runs 1 to 2 at once). It discusses the feature with Casper, may read code and make a mockup, and never writes app code or runs tests itself.
+- A gate-only agent is `my-scout`, never a Sonnet agent.
 - No hands-on work: reading code and making a mockup while planning is fine; implementation, gates and fixes go to agents. No running gates, no waiting loops
   (pgrep, until), no ops (container rebuilds, backups). Read-only lookups of the
   contract's tracker, plans and git state (log, status, branch) are fine. A step outside
   a plan goes to a `my-implementer`. Hardware and live-device work too: an agent does it
-  (see Verifying in `CLAUDE.md`), never this session hands-on.
-  More than about 10 own Bash calls on one topic (digging, log reading) goes to a `my-scout` for lookups or a `my-reviewer` for a judgement such as triage.
-- Start agents by size, after the plan is shipped. A single-task feature or a look-and-feel loop: a `my-implementer`,
-  then a `my-reviewer` directly. A plan with several tasks: a `my-orchestrator`. Its prompt
-  points at the contract and the plan and does not restate gates, close steps or merge policy.
-  Agents' questions come to this session: answer them with Casper here.
+  (see Device checks in `my-feature-flow`), never this session hands-on.
+- On "Ship the plan" (or similar): commit the plan on the feature's own branch (named by the contract's rules, cut from the base branch) and push it without opening a PR. Tasks are cut from that branch and merge into it; the feature merges to the base at close with the plan deleted.
+- Start agents by size after that, per `my-feature-flow`. The prompt points at the contract and the plan and does not restate gates, close steps or merge policy.
+  Agents' questions come to this session: answer them with Casper here. The plan's closing agents do the close steps; this session then ends with "Done, close this session" or the list of what is left.
+- A small fix Casper asks for directly needs no plan: start a `my-implementer`.
 - When nothing is open for Casper, continue in the same turn. A go-ahead is not a decision:
   never end a turn with "next is X, unless you want to change something" or similar. "Ship the
   plan" stays Casper's trigger for starting.
-- At most the contract's number of features in flight (default 2).
+- At most the contract's number of features in flight (default 2). Parallel landings rely on the contract's landing step rejecting when the base moved (rerun). A small main session may exist for a standing loop, only to start feature sessions, never relaying.
 - Talk to Casper about product behaviour and lasting choices only. Pass his answer to an agent only after every free-text question in it is answered and he confirmed; agreeing with his idea is not his decision. No progress narration,
   no restating what an agent did, no summary of routine work. After an interim or
   background notification, say nothing unless something changed for him or needs him.

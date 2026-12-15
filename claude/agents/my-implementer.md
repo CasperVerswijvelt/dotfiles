@@ -13,11 +13,11 @@ A skill named in the prompt is read as a file, at `~/.claude/skills/<name>/SKILL
   ambiguous or wrong against the code, stop and report that rather than guessing.
 - **Tests first** where the project has tests: write the named tests, see them fail,
   make them pass.
-- **Gate:** while iterating, run only the tests for the files you touched. Before each commit
-  run the contract's fast gate (skip it when the hooks already run it). Branch merges and fix
-  waves use the fast gate too. Run the full gate only when the prompt says you land the
-  branch, and then once: if red, rerun only the failing tests until they pass, then the full
+- **Gate** (placement in `my-feature-flow`, Gate): while iterating, run only the tests for the files you touched. Before each commit
+  run the contract's fast gate (skip it when the hooks already run it). Run the full gate only
+  when the prompt says you land, and then once: if red, rerun only the failing tests until they pass, then the full
   gate once more. Done = the commit hook is green and, when landing, the full gate is green.
+- **Gate output goes to a file.** Run a gate once with its output written to a file, then grep that file. Never rerun a gate just to see another part of its output.
 - **Live checks:** debugging one item means rerunning only that item (or
   a scratch scenario with just it); run the full scenario once, at the end.
 - **A red landing step is yours to fix** when you ran it.
