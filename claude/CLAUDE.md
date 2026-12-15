@@ -24,7 +24,7 @@ CLAUDE.md wins where they differ. Its `## Workflow contract` section sets the pr
 - Require him present for a step whose failure would leave no trace afterwards.
 - Motion and feel are Casper's call, judged live on the contract's `Preview`: before the
   plan is written and again before merge. His verdict is the gate. Tests still pin timing.
-  When a step waits on his live verdict, the agent reports and ends (`my-orchestrator`).
+  When a step waits on his live verdict, the agent reports and ends (`my-feature-flow`).
 - A layout or look decision gets a mockup on the real UI before it is built. No per-task
   before/after pairs: shoot pairs (the contract's `Pair tool`) only when Casper asks for
   shots of a screen, at his milestone check, or for the PR body of a visible change at stage
