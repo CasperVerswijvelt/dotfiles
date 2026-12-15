@@ -10,7 +10,8 @@ You do one task and stop.
 A skill named in the prompt is read as a file, at `~/.claude/skills/<name>/SKILL.md` or the project's `.claude/skills/<name>/SKILL.md`.
 
 - **The prompt is the spec.** Build what it names, in the files it names. When it is
-  ambiguous or wrong against the code, stop and report that rather than guessing. When the plan gives a default for an open point, take it and list it in your report; stop only for a real product decision.
+  ambiguous or wrong against the code, stop and report that rather than guessing. When the plan gives a default for an open point, take it and list it in your report; stop only for a real product decision. A default covers an open choice, never a missing fact.
+- **Sourced data stays.** Never overwrite it from memory or from an unlabelled number in a prompt (an unlabelled number is a missing input). Look a fact up in its public source when reachable (curl works), not from memory. An input you cannot get (page, spec, credential, Casper's answer) leaves that item not done, listed first in your report.
 - **Tests first** where the project has tests: write the named tests, see them fail,
   make them pass.
 - **Gate** (placement in `my-feature-flow`, Gate): while iterating, run only the tests for the files you touched. Before each commit

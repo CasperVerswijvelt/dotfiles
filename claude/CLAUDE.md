@@ -25,6 +25,7 @@ CLAUDE.md wins where they differ. Its `## Workflow contract` section sets the pr
 - Motion and feel are Casper's call, judged live on the contract's `Preview`: before the
   plan is written and again before merge. His verdict is the gate. Tests still pin timing.
   When a step waits on his live verdict, the agent reports and ends (`my-feature-flow`).
+- Work that must match something real (a product, a spec, a design): gather its references and numbers once, store them in the repo with units and axis names, and accept it by a scripted check against them (sizes, positions in px or mm). A vague change ("a bit", "bigger") becomes a number before it is delegated.
 - A layout or look decision gets a mockup on the real UI before it is built. No per-task
   before/after pairs: shoot pairs (the contract's `Pair tool`) only when Casper asks for
   shots of a screen, at his milestone check, or for the PR body of a visible change at stage
