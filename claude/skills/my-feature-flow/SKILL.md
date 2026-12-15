@@ -5,7 +5,7 @@ description: Take a change from branch to merge or open PR or MR, in any project
 
 # Branch to PR or MR
 
-The feature session (one Opus session per feature, see Feature sessions in `CLAUDE.md`) runs this flow. Size picks who does the work. A single-task feature or a look-and-feel loop: it starts a
+The feature session (one Opus session per feature, rules in the `Main thread` output style) runs this flow. Size picks who does the work (this is the one place that says so). A single-task feature or a look-and-feel loop: it starts a
 `my-implementer` that does the task and lands it, then a `my-reviewer` (`my-review`),
 with no orchestrator. A plan with several tasks: it starts a `my-orchestrator`, which runs
 these steps and delegates each one (gate runs, rebases and tracker edits included). Read the
@@ -41,7 +41,7 @@ A `my-scout` gathers what you need to know about the code.
   `Preview`; without it the task waits, and the orchestrator stops and reports (it does
   not stay alive waiting). The feature session resumes with a fresh agent that reads the plan file. This
   holds between preview rounds too: report and end, the session hands the verdict to a fresh
-  agent, and no Opus agent idles waiting.
+  agent.
 - Product questions go up to the feature session as `my-orchestrator` says; a changed answer becomes a
   follow-up task. Rulings, defaults and open questions go in the plan file.
 - A big change (new screen, data model change) waits for Casper's approval of the plan.
@@ -68,7 +68,7 @@ its cost goes in the plan file.
 decisions log and lists every question an implementer would still have to ask. The feature
 session answers each with Casper or records a default.
 
-**Required plan sections:** scope in and out; acceptance tests per task; every open question
+**Required plan sections:** scope in and out; acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the orchestrator or session then passes `model: opus` to its implementer; other tasks run on Sonnet); every open question
 with Casper's answer or a stated default; "decide yourself" rules for small details; per look
 check, the device it needs (web, emulator, phone). Look and feel is signed off before
 shipping (mockup on the real UI; a test APK for blur, motion or insets). A worker hitting
@@ -85,7 +85,7 @@ path and it works only there.
 
 ## 4. Gate
 
-The contract's fast gate is green before each review, and the review cites that result.
+This section owns gate placement. The contract's fast gate is green before each review, and the review cites that result.
 While iterating, an implementer runs only the touched files' tests. The full gate runs
 once per branch, in the landing step before the PR, MR or merge, never per task, branch
 merge or fix wave. A red full gate grades F in the final review.
@@ -94,7 +94,7 @@ merge or fix wave. A red full gate grades F in the final review.
 
 Commit, then run `my-review` until it passes or round 2 ends. Fixes go to a fresh
 implementer and are committed before the next round. The implementer that did the task, or the last fix wave, lands its
-own commit (step 6): no separate land, publish or merge agents. Version bump commits get no review.
+own commit (step 6): no separate land, publish, merge or PR-only agents. Version bump commits get no review.
 A fix after a failed land is a fix wave (gets the review rules) only if it changes more than the failing test.
 
 ## 6. Land
@@ -107,6 +107,10 @@ push. Run the full gate once first.
 landing call and the session only reports): delete the plan file (leftovers follow the Follow-ups rule: fixed, filed as linked issues, or closed with a reason in the PR body), point the tracker at what is next, run the
 contract's `Cleanup` command (with none, remove the task's own worktrees and merged
 branches, with `my-worktree-cleanup`'s script). The same cleanup follows a standalone change.
+Stop only processes the feature itself started (its emulator lease, dev servers, flutter/dart
+processes). Never stop a Claude session or remote-control process: SIGTERM makes claude
+archive the session on claude.ai and delete its worktree. Closing a session is Casper's call
+(archive on claude.ai; `rc prune` reaps archived ones).
 
 **Milestone close** (the contract's milestone, or Casper's call) is the heavy one: the
 contract's full gate once, in the landing step of the last task; the full status rewrite;
@@ -122,6 +126,18 @@ security also gets a closing review at its own close; other plans get none.
 5. After posting: sync by merging the base in, never force-push. New commits get a
    round-2 review.
 6. Casper merges. Releases follow the Releases rule in `~/dotfiles/claude/CLAUDE.md`, never on the branch.
+
+## Device checks
+
+Web build or goldens first. The emulator only for what web cannot show (blur, insets, tablet
+metrics, native behaviour), only inside an agent, only through
+`~/dotfiles/claude/tools/emulator-lease` (acquire prints the serial; exit 75 = busy), always
+`-d <serial>`, released when done. Never boot an emulator any other way.
+
+Hardware and live-device work runs in an agent, never hands-on in the feature session. The
+agent asks the session through its final report; the session relays to Casper and resumes the
+agent with SendMessage. Casper can pre-approve a class of live writes; the session puts those
+in the agent prompt so not every write needs its own confirm.
 
 ## 7. Report
 
