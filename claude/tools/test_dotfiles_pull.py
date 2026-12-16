@@ -40,10 +40,14 @@ class DotfilesPullTest(unittest.TestCase):
         log = subprocess.run(["git", "-C", self.repo, "log", "--oneline"], capture_output=True, text=True)
         self.assertIn("two", log.stdout)
 
-    def test_local_branch_without_upstream_warns(self):
+    def test_off_main_branch_warns(self):
         git(self.repo, "checkout", "-q", "-b", "feature")
         out = self.run_tool()
         self.assertIn("on branch feature, not main: startup pull skipped", out)
+
+    def test_main_without_upstream_warns(self):
+        git(self.repo, "branch", "--unset-upstream")
+        self.assertIn("branch main has no upstream: startup pull skipped", self.run_tool())
 
     def test_detached_head_warns(self):
         git(self.repo, "checkout", "-q", "--detach")
