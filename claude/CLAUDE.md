@@ -40,12 +40,15 @@ CLAUDE.md wins where they differ. Its `## Workflow contract` section sets the pr
 ## Shell hygiene
 
 Agents run hooks, landing, gate runs, builds, server starts and pair captures in the
-foreground with a long Bash timeout (up to 600000 ms). Never end a turn while a background
-command runs: its completion would go to the feature session. Such a long command never
-shares a command with a commit. No pgrep loops. Heavy runs (app test suites,
+foreground, never backgrounded: a subagent's background completions go to the feature
+session, not to the agent or its parent. In an agent, Claude Code moves any command still
+running after about 3 minutes to the background, whatever the Bash timeout, so a wait must
+return within about 3 minutes and is rerun (exit 75 by convention). Never background a
+command and then end the turn. Such a long command never shares a command with a commit.
+No pgrep loops. Heavy runs (app test suites,
 full builds) go through `~/dotfiles/claude/tools/heavy-slot`, which queues them (slots scale with RAM and cores) and
 gives up after about 5 min with "machine busy, run again": then just run the command again. Subagents have no Monitor, and macOS has no `timeout`. Never
-write a `sleep` polling loop into a command; a repo script or tool that blocks until done in one foreground call is fine. Never `sed -i`: use Edit or python3.
+write a `sleep` polling loop into a command; a repo script or tool that blocks in one foreground call is fine if it returns within that 3 minutes. Never `sed -i`: use Edit or python3.
 `rm` and `rmdir` take literal absolute paths, with a glob only in the last part, never your own working directory or a parent (a hook denies the rest, since Claude Code prompts for them even in bypass mode).
 Network probes and other clients that read stdin (`openssl s_client`, `nc`, `telnet`) always get
 `</dev/null` and a time limit, so they cannot outlive the session: prefix `perl -e 'alarm 20; exec @ARGV'`
