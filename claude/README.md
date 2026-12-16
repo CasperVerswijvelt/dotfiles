@@ -5,7 +5,7 @@ only shows how they fit.
 
 ## Setup
 
-One Opus **feature session** per feature (I run 1 to 2 at once). It discusses the feature
+One Opus **feature session** per feature (I run several at once). It discusses the feature
 with me, may read code and mock it up, gets a plan review, ships the plan, then starts the
 agents itself: `my-implementer` for one task, `my-reviewer` to review it, `my-scout` for
 lookups and gate runs, `my-orchestrator` only for a plan with several tasks (size rule: `my-feature-flow`). It answers their
@@ -49,7 +49,7 @@ Other skills fire on their own descriptions: `my-feature-flow` (starting a chang
 (reviews), `my-decision-log` (a settled decision), `my-consistency-sweep` (on request), `my-worktree-cleanup` (stale worktrees: list, then remove the ones I approve).
 `my-workspace-setup` (new account, missing connector, trimming startup context) lists what to connect
 and what to turn off. `claude/scripts/tool-usage.py` counts MCP and skill calls over the last N days.
-`claude/scripts/agent-guard.py` is a PreToolUse hook that denies Opus on `my-scout` and denies `general-purpose` agents.
+`claude/scripts/agent-guard.py` is a PreToolUse hook that denies Opus on `my-scout`, denies Opus on `my-implementer` unless the prompt carries the plan's `Model: opus` line, and denies `general-purpose` agents.
 
 `claude/scripts/bash-guard.py` is a PreToolUse hook on Bash. It denies `cd`/`pushd` followed by more commands, and allows `rm` without a prompt when every target is an absolute path inside an agent worktree or the claude tmp dir. Everything else passes through.
 
@@ -69,7 +69,6 @@ Nothing project-specific goes in dotfiles. A project without a contract is treat
 ## Rules of thumb
 
 - One feature session per feature; it never writes app code itself.
-- At most the contract's number of features in flight (default 2); a landing that finds the base moved is rerun.
 - The session does no hands-on work: it hands paths and tasks to agents.
 - Ask me only product questions and lasting choices, batched, with a recommendation.
 - Motion and feel are my call on the contract's `Preview`; the work waits for my verdict.
