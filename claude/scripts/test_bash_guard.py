@@ -85,6 +85,19 @@ CASES = [
     (f"rm -rf {WT}/x > /dev/null", None),
     ("cat <<'EOF'\nimport os\nrm -rf $X\nEOF", None),
     ("python3 - <<EOF\nos.system('rm -rf $HOME')\nEOF\nrm -rf $Y", "deny"),
+    (f"for f in {WT}/a {WT}/b; do rm \"$f\"; done", "deny"),
+    (f"for f in a b; do rm {WT}/$f; done", "deny"),
+    ("if true; then rm -rf $X; fi", "deny"),
+    ("(rm -rf $X)", "deny"),
+    ("{ rm -rf $X; }", "deny"),
+    ("sudo rm -rf $X", "deny"),
+    ("/bin/rm -rf $X", "deny"),
+    ("nohup rm -rf $X", "deny"),
+    ("env FOO=1 rm $X", "deny"),
+    ("command rm $X", "deny"),
+    ("time rm $X", "deny"),
+    ("xargs rm $X", None),
+    ("find . -exec rm $X", None),
     ("git status", None),
     ("ls " + WT, None),
 ]
@@ -127,6 +140,8 @@ class BashGuardTest(unittest.TestCase):
             self.assertIn("working directory", out["permissionDecisionReason"], cmd)
         out = go(f"rm -rf {WT}/x", WT)
         self.assertEqual(out["permissionDecision"], "allow")
+        out = go(f"rm -rf '{WT}/*'", WT + "/sub")  # quoted literal *: not the cwd
+        self.assertNotIn("working directory", (out or {}).get("permissionDecisionReason", ""))
 
     def test_deny_reason(self):
         out = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cd /x && make"}}))
