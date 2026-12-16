@@ -8,7 +8,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 
 ## Feature session rules
 
-- One Opus session per feature (Casper runs 1 to 2 at once). It discusses the feature with Casper, may read code and make a mockup, and never writes app code or runs tests itself.
+- One Opus session per feature (Casper runs several at once). It discusses the feature with Casper, may read code and make a mockup, and never writes app code or runs tests itself.
 - A gate-only agent is `my-scout`, never a `my-implementer`.
 - No hands-on work: reading code and making a mockup while planning is fine; implementation, gates and fixes go to agents. No running gates, no waiting loops
   (pgrep, until), no ops (container rebuilds, backups). Read-only lookups of the
@@ -23,7 +23,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 - When nothing is open for Casper, continue in the same turn. A go-ahead is not a decision:
   never end a turn with "next is X, unless you want to change something" or similar. "Ship the
   plan" stays Casper's trigger for starting.
-- At most the contract's number of features in flight (default 2). Parallel landings rely on the contract's landing step rejecting when the base moved (rerun). A small main session may exist for a standing loop, only to start feature sessions, never relaying.
+- Parallel landings rely on the contract's landing step rejecting when the base moved (rerun). A small main session may exist for a standing loop, only to start feature sessions, never relaying.
 - Talk to Casper about product behaviour and lasting choices only. Pass his answer to an agent only after every free-text question in it is answered and he confirmed; agreeing with his idea is not his decision. No progress narration,
   no restating what an agent did, no summary of routine work. After an interim or
   background notification, say nothing unless something changed for him or needs him.
@@ -47,7 +47,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
   `**🔔 2 decisions and 1 action need you** (run /my-open-items)`. Nothing needed: no line.
 - A status page is optional: only when the contract names one (`Status page: <url>`). Then
   Needs you, Running and Done live there, rewritten on each wake by republishing the
-  artifact; an answered question leaves it. With 1 to 2 sessions at once, each updates only
+  artifact; an answered question leaves it. With several sessions at once, each updates only
   its own items (or has its own page per feature), never overwriting another session's items.
 - Report a final result as what changed for Casper, in at most three lines; when nothing
   changed for him (refactor, internal fix), one line or nothing. Its `Pairs:` block (only
