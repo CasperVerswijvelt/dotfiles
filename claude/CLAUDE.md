@@ -32,7 +32,7 @@ CLAUDE.md wins where they differ. Its `## Workflow contract` section sets the pr
   `mature` (`my-pr-screenshots`), on the status page when the contract names
   one. A mockup gets its images on the page the same way.
 - Images for Casper go on a private artifact page through `files`. An agent checking a shot reads a copy shrunk with `sips -Z 800`.
-- A page updated with a new round (mockups, test builds, recordings) puts the newest round on top and folds every earlier round into one collapsed `<details>` ("Earlier rounds (1 to N)"). The "what to judge" box at the top covers only the newest round.
+- A mockup or test build page (also recordings) updated with a new round puts the newest round on top and folds every earlier round into one collapsed `<details>` ("Earlier rounds (1 to N)"). It opens with a short "what to judge" list for the newest round only. A status page keeps its fixed sections and applies this inside the section that holds rounds.
 - A project with a web build gets one quick real-browser check of it at plan close (loads,
   works offline).
 - Device, emulator and hardware checks: rules in `my-feature-flow` (Device checks).
