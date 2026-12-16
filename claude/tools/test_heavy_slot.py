@@ -1,6 +1,7 @@
 import importlib.machinery
 import importlib.util
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,7 +16,7 @@ TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heavy-slot")
 class HeavySlotTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.env = {k: v for k, v in os.environ.items() if k != "HEAVY_SLOT_HELD"}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("HEAVY_SLOT_HELD", "CLAUDECODE")}
         self.env.update(HEAVY_SLOT_DIR=self.dir.name, HEAVY_SLOTS="2", HEAVY_SLOT_POLL="0.2")
         self.procs = []
 
@@ -167,6 +168,213 @@ class HeavySlotTest(unittest.TestCase):
                            capture_output=True, timeout=20)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(len(self.rows()), 2)
+
+
+class DetachedTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.work = tempfile.TemporaryDirectory()
+        self.env = {k: v for k, v in os.environ.items() if k != "HEAVY_SLOT_HELD"}
+        self.env.update(CLAUDECODE="1", HEAVY_SLOT_DIR=self.dir.name, HEAVY_SLOTS="2",
+                        HEAVY_SLOT_POLL="0.2", HEAVY_SLOT_ATTACH="2")
+
+    def tearDown(self):
+        for d in self.jobs():
+            pid = self.read(d, "pid")
+            if pid and not os.path.exists(os.path.join(d, "exit")):
+                try:
+                    os.killpg(int(pid), signal.SIGKILL)
+                except OSError:
+                    pass
+        self.dir.cleanup()
+        self.work.cleanup()
+
+    def tool(self, *cmd, **env):
+        t = time.monotonic()
+        r = subprocess.run([sys.executable, TOOL, *cmd], env={**self.env, **env}, cwd=self.work.name,
+                           capture_output=True, text=True, timeout=30)
+        r.elapsed = time.monotonic() - t
+        return r
+
+    def jobs(self):
+        root = os.path.join(self.dir.name, "jobs")
+        return [os.path.join(root, n) for n in os.listdir(root)] if os.path.isdir(root) else []
+
+    def read(self, d, name):
+        try:
+            with open(os.path.join(d, name)) as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.work.name, check=True, capture_output=True,
+                       env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+
+    def test_short_run_returns_exit_code_and_output(self):
+        r = self.tool("sh", "-c", "echo out; echo err >&2; exit 3")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("out", r.stdout)
+        self.assertIn("err", r.stdout)
+        self.assertEqual(self.jobs(), [])
+
+    def test_foreground_without_claudecode(self):
+        env = {k: v for k, v in self.env.items() if k != "CLAUDECODE"}
+        r = subprocess.run([sys.executable, TOOL, "echo", "fg"], env=env, cwd=self.work.name,
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("fg", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.dir.name, "jobs")))
+
+    def test_long_run_gives_75_then_rerun_attaches_with_new_output_only(self):
+        cmd = ("sh", "-c", "echo first; sleep 3; echo second")
+        r1 = self.tool(*cmd, HEAVY_SLOT_ATTACH="1")
+        self.assertEqual(r1.returncode, 75)
+        self.assertIn("first", r1.stdout)
+        self.assertIn("run the same command again", r1.stderr)
+        r2 = self.tool(*cmd, HEAVY_SLOT_ATTACH="10")
+        self.assertEqual(r2.returncode, 0)
+        self.assertIn("second", r2.stdout)
+        self.assertNotIn("first", r2.stdout)
+        self.assertEqual(self.jobs(), [])
+
+    def test_attach_deadline_not_overshot(self):
+        r = self.tool("sleep", "10", HEAVY_SLOT_ATTACH="1.3")
+        self.assertEqual(r.returncode, 75)
+        self.assertLess(r.elapsed, 1.3 + 1.5)
+
+    def test_code_change_cancels_old_job_and_starts_new(self):
+        self.git("init", "-q")
+        with open(os.path.join(self.work.name, "f"), "w") as f:
+            f.write("1")
+        self.git("add", "f")
+        self.git("commit", "-q", "-m", "one")
+        cmd = ("sh", "-c", "sleep 20")
+        self.assertEqual(self.tool(*cmd, HEAVY_SLOT_ATTACH="1").returncode, 75)
+        (old,) = self.jobs()
+        old_pid = int(self.read(old, "pid"))
+        with open(os.path.join(self.work.name, "f"), "w") as f:
+            f.write("2")
+        r = self.tool(*cmd, HEAVY_SLOT_ATTACH="1")
+        self.assertEqual(r.returncode, 75)
+        self.assertIn("code changed since the running job started (f), restarting", r.stderr)
+        (new,) = self.jobs()
+        self.assertNotEqual(old, new)
+        time.sleep(0.5)
+        self.assertFalse(self.pid_running(old_pid))
+
+    def pid_running(self, pid):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+        return bool(out.strip()) and not out.strip().startswith("Z")
+
+    def test_dead_job_is_restarted(self):
+        cmd = ("sh", "-c", "sleep 20")
+        self.assertEqual(self.tool(*cmd, HEAVY_SLOT_ATTACH="1").returncode, 75)
+        (d,) = self.jobs()
+        os.killpg(int(self.read(d, "pid")), signal.SIGKILL)
+        time.sleep(0.5)
+        r = self.tool(*cmd, HEAVY_SLOT_ATTACH="1")
+        self.assertEqual(r.returncode, 75)
+        self.assertIn("previous job died", r.stderr)
+        (d2,) = self.jobs()
+        self.assertTrue(self.pid_running(int(self.read(d2, "pid"))))
+
+    def test_cancel_kills_job_and_removes_dir(self):
+        cmd = ("sh", "-c", "sleep 20")
+        self.assertEqual(self.tool(*cmd, HEAVY_SLOT_ATTACH="1").returncode, 75)
+        (d,) = self.jobs()
+        pid = int(self.read(d, "pid"))
+        self.assertEqual(self.tool("--cancel", *cmd).returncode, 0)
+        self.assertEqual(self.jobs(), [])
+        time.sleep(0.5)
+        self.assertFalse(self.pid_running(pid))
+        self.assertEqual(self.tool("--cancel", *cmd).returncode, 1)
+
+    def test_job_queue_timeout_writes_75_machine_busy(self):
+        holders = [subprocess.Popen([sys.executable, TOOL, "sleep", "10"],
+                                    env={k: v for k, v in self.env.items() if k != "CLAUDECODE"},
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(2)]
+        self.addCleanup(lambda: [(h.kill(), h.wait()) for h in holders])
+        time.sleep(0.5)
+        r = self.tool("echo", "x", HEAVY_SLOT_JOB_WAIT="0.5", HEAVY_SLOT_ATTACH="5")
+        self.assertEqual(r.returncode, 75)
+        self.assertIn("machine busy", r.stdout)
+
+    def init_repo(self):
+        self.git("init", "-q")
+        with open(os.path.join(self.work.name, "f"), "w") as f:
+            f.write("1")
+        self.git("add", "f")
+        self.git("commit", "-q", "-m", "one")
+
+    def runs(self):
+        with open(os.path.join(self.dir.name, "runs.tsv")) as f:
+            return len(f.readlines()) - 1
+
+    def test_job_writing_untracked_file_is_attached_not_cancelled(self):
+        self.init_repo()
+        cmd = ("sh", "-c", "echo a > new.txt; sleep 3; echo done")
+        self.assertEqual(self.tool(*cmd, HEAVY_SLOT_ATTACH="1").returncode, 75)
+        r = self.tool(*cmd, HEAVY_SLOT_ATTACH="10")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("done", r.stdout)
+        self.assertNotIn("code changed", r.stderr)
+        self.assertEqual(self.runs(), 1)
+
+    def test_git_failure_attaches_to_live_job(self):
+        self.init_repo()
+        cmd = ("sh", "-c", "sleep 20")
+        self.assertEqual(self.tool(*cmd, HEAVY_SLOT_ATTACH="1").returncode, 75)
+        (old,) = self.jobs()
+        bin_dir = os.path.join(self.work.name, "..", "fakebin-" + os.path.basename(self.work.name))
+        os.makedirs(bin_dir)
+        self.addCleanup(shutil.rmtree, bin_dir, True)
+        real = shutil.which("git")
+        with open(os.path.join(bin_dir, "git"), "w") as f:
+            f.write(f'#!/bin/sh\ncase "$1" in diff) exit 1;; esac\nexec {real} "$@"\n')
+        os.chmod(os.path.join(bin_dir, "git"), 0o755)
+        with open(os.path.join(self.work.name, "f"), "w") as f:
+            f.write("changed")
+        r = self.tool(*cmd, HEAVY_SLOT_ATTACH="1", PATH=bin_dir + os.pathsep + os.environ["PATH"])
+        self.assertEqual(r.returncode, 75)
+        self.assertEqual(self.jobs(), [old])
+        self.assertNotIn("code changed", r.stderr)
+
+    def test_concurrent_starters_make_one_job(self):
+        cmd = [sys.executable, TOOL, "sh", "-c", "sleep 1; echo hi"]
+        ps = [subprocess.Popen(cmd, env={**self.env, "HEAVY_SLOT_ATTACH": "15"}, cwd=self.work.name,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
+        res = [(p.communicate(timeout=30), p.returncode) for p in ps]
+        codes = sorted(rc for _, rc in res)
+        self.assertEqual(codes[0], 0)
+        self.assertIn(codes[1], (0, 1))
+        self.assertEqual(self.runs(), 1)
+
+    def test_attach_to_removed_job_reports_instead_of_crashing(self):
+        r = subprocess.run([sys.executable, "-c",
+                            "import importlib.machinery as m, importlib.util as u, sys;"
+                            f"l = m.SourceFileLoader('hs', {TOOL!r}); mod = u.module_from_spec(u.spec_from_loader('hs', l));"
+                            "l.exec_module(mod);"
+                            "sys.exit(mod.safe_attach(sys.argv[1]))", os.path.join(self.dir.name, "gone")],
+                           env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another caller took its result", r.stderr)
+
+    def test_old_finished_job_dir_is_removed(self):
+        d = os.path.join(self.dir.name, "jobs", "stale")
+        os.makedirs(d)
+        done = os.path.join(d, "exit")
+        with open(done, "w") as f:
+            f.write("0")
+        old = time.time() - 25 * 3600
+        os.utime(done, (old, old))
+        self.tool("true")
+        self.assertFalse(os.path.exists(d))
 
 
 class MemoryCheckTest(unittest.TestCase):
