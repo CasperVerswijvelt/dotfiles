@@ -18,7 +18,6 @@ genuine exceptions, and never restates a generic rule from the personal config.
 - Merge policy: Casper merges   # or: the implementer lands after the review passes
 - Landing: <command, or none>   # the step that merges to the base (rebase, tests, push); runs the test suite
 - Cleanup: <command run at plan close>   # optional; default: remove the task's own worktree and merged branch
-- Parallelism: <features in flight>   # optional; feature sessions in flight, default 2; the landing step rejects when the base moved: rerun it
 - Changelog: CHANGELOG.md, `## [Unreleased]`   # or: none
 - Preview: <command, or none>   # runs the branch for Casper's live check
 - Pair tool: <skill or command and output folder, or none>   # before/after captures: for PR screenshots (`my-pr-screenshots`), and on Casper's request or at his milestone check

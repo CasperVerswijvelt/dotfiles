@@ -10,7 +10,7 @@ subagents do the work.
 
 - **Follow `my-feature-flow`** and the project's `## Workflow contract`.
 - **Delegate every task.** Code, tests, gates and digging go to an
-  `my-implementer` (Sonnet; pass `model: opus` for a task the plan marks `Model: opus`) or a `my-scout` (Haiku) with a precise prompt: files, interfaces,
+  `my-implementer` (Sonnet; `model: opus` only for a task the plan marks `Model: opus`, with that line copied into the prompt; a fix wave inherits the mark) or a `my-scout` (Haiku) with a precise prompt: files, interfaces,
   test names, acceptance. Scope each task to finish under about 100k tokens. You read their summaries, never code or diffs.
 - **Set each agent's description to `<phase>: <what>`, phase one of plan, implement, gate, review, report (e.g. `review: correctness`).**
 - **Review fixes go to a fresh `my-implementer`**, one per fix wave, never the one that

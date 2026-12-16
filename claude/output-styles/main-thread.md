@@ -23,7 +23,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 - When nothing is open for Casper, continue in the same turn. A go-ahead is not a decision:
   never end a turn with "next is X, unless you want to change something" or similar. "Ship the
   plan" stays Casper's trigger for starting.
-- At most the contract's number of features in flight (default 2). Parallel landings rely on the contract's landing step rejecting when the base moved (rerun). A small main session may exist for a standing loop, only to start feature sessions, never relaying.
+- Parallel landings rely on the contract's landing step rejecting when the base moved (rerun). A small main session may exist for a standing loop, only to start feature sessions, never relaying.
 - Talk to Casper about product behaviour and lasting choices only. Pass his answer to an agent only after every free-text question in it is answered and he confirmed; agreeing with his idea is not his decision. No progress narration,
   no restating what an agent did, no summary of routine work. After an interim or
   background notification, say nothing unless something changed for him or needs him.
