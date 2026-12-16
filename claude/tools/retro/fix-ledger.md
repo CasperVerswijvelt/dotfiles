@@ -76,6 +76,7 @@ Status: open, worked, no effect, worse, too little data, kept, removed <date>, s
 | R91 | 2026-12-16 | all | Auto-compact window 400k to 300k (supersedes R80) | dotfiles this commit | Spend share on calls over 200k context from 15% to under 8% | open | retro 2026-12-16 |
 | R92 | 2026-12-16 | all | Reviewers split by area: Opus for correctness, protocol, security and the judge; Sonnet for tests, docs, architecture, UI (supersedes R78) | dotfiles this commit | Sonnet runs only for split area reviews (tests, docs, architecture, UI) and closing-review architecture; review spend per day down about 10 to 15% (from $76 a day at current volume); escaped bugs in Sonnet areas 0 | open | retro 2026-12-16 |
 | R93 | 2026-12-16 | all | Opus implementers only for tasks marked `Model: opus`; a fix wave inherits the mark; agent-guard denies Opus without the `Model: opus` line in the prompt (tightens R79) | dotfiles this commit | Opus implementer spend from 22% to under 10% of spend, about $40 a day saved | open | retro 2026-12-16 |
+| R94 | 2026-12-16 | all | heavy-slot detaches inside Claude Code (CLAUDECODE=1): the run is a job, the call attaches and returns within 165 s, exit 75 means run the same command again | dotfiles this commit | heavy-slot runs by agents moved to the background at 180 s from about 12 a day to 0 | open | |
 
 ## Archive
 
