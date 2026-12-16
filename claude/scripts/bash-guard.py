@@ -17,8 +17,8 @@ WORKTREE = re.compile(r"^/Users/me/Developer/" + GLOB + r"/\.claude/worktrees/" 
 TMP = re.compile(r"^/(?:private/)?tmp/claude-501/" + GLOB + r"/(.+)$")
 DYN_REASON = "rm needs a literal absolute path: no variables, ~ or substitutions (Claude Code prompts for these even in bypass mode)."
 REL_REASON = "rm needs an absolute path with a glob only in the last part (Claude Code prompts otherwise)."
-CWD_REASON = ("Don't remove your own working directory or a parent: use `git -C <main repo> worktree remove <path>`, "
-              "or leave it to the my-worktree-cleanup skill.")
+CWD_REASON = ("Don't remove your working directory or a parent of it. For a worktree, use "
+              "`git -C <main repo> worktree remove <path>` or leave it to the my-worktree-cleanup skill.")
 MNT_REASON = "rm on a mounted drive prompts even in bypass mode: ask Casper or use the device's own tools."
 MOUNTS = ("/mnt", "/Volumes", "/media")
 FLAGS = re.compile(r"^-[rRfvdI]+$")
@@ -30,7 +30,7 @@ class Tok(str):
 
 
 def split(cmd):
-    """Split into (segments, ok). A segment is a list of (text, quoted_with_dollar_or_bad) tokens.
+    """Split into (segments, ok). A segment is a list of Tok tokens (str with a dyn flag).
 
     Splits on unquoted ; & | newline. ok is False when the command uses
     redirects, substitutions, variables or anything this lexer does not model.
@@ -162,12 +162,30 @@ def safe_rm(seg):
     return bool(targets) and all(safe_target(t) for t in targets)
 
 
+KEYWORDS = {"do", "then", "else", "elif", "!", "sudo", "command", "env", "nohup", "time", "exec"}
+
+
+def command_index(seg):
+    """Index of the command word in a segment, after shell keywords and wrappers, or None."""
+    after_env = False
+    for i, w in enumerate(seg):
+        w = str(w).lstrip("({")
+        if not w or w in KEYWORDS:
+            after_env = after_env or w == "env"
+            continue
+        if after_env and (w.startswith("-") or re.match(r"^\w+=", w)):
+            continue
+        return i
+    return None
+
+
 def rm_targets(seg):
     """Targets of an rm/rmdir command segment, or None when the segment is another command."""
-    if not seg or seg[0] not in ("rm", "rmdir"):
+    i = command_index(seg)
+    if i is None or os.path.basename(str(seg[i]).lstrip("({")) not in ("rm", "rmdir"):
         return None
     out, opts, skip = [], True, False
-    for a in seg[1:]:
+    for a in seg[i + 1:]:
         if skip:
             skip = False
         elif re.match(r"^\d*[<>]", a):
@@ -185,7 +203,7 @@ def rm_denial(t, cwd):
     """Reason to deny one rm target, or None."""
     if t.dyn:
         return DYN_REASON
-    p = t.replace("\0*", "")
+    p = t.replace("\0", "")
     if cwd and not any(c in p for c in "*?["):
         full = os.path.normpath(p if p.startswith("/") else os.path.join(cwd, p))
         for a, b in ((full, cwd), (os.path.realpath(full), os.path.realpath(cwd))):
