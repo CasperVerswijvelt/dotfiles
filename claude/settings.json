@@ -94,5 +94,6 @@
   "skipWorkflowUsageWarning": true,
   "theme": "dark-daltonized",
   "autoCompactEnabled": true,
-  "autoContinueAtUsageLimit": true
+  "autoContinueAtUsageLimit": true,
+  "agentPushNotifEnabled": true
 }

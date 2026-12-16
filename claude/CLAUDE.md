@@ -78,7 +78,9 @@ shortest sentence that keeps the reason.
   recommended.
 - The project's decisions log takes product decisions and project-specific lasting choices
   only, one line each (`my-decision-log`). Generic workflow rules live in this config and are
-  never logged or restated in a project.
+  never logged or restated in a project. A decision that belongs to a feature is committed
+  on that feature's branch and lands with its PR or MR; only one with no feature gets a docs
+  PR of its own.
 - This config stays generic and works in any project. Nothing project- or employer-specific
   goes here (trackers, hosts, team names, reviewers): it goes in that project's repo, reachable
   from its CLAUDE.md. Each side works without the other.
