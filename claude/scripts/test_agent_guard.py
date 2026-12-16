@@ -22,8 +22,19 @@ class AgentGuardTest(unittest.TestCase):
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertTrue(out["hookSpecificOutput"]["permissionDecisionReason"])
 
-    def test_implementer_opus_allowed(self):
-        self.assertIsNone(call(subagent_type="my-implementer", model="opus"))
+    def test_implementer_opus_with_mark_allowed(self):
+        self.assertIsNone(call(subagent_type="my-implementer", model="opus",
+                               prompt="Task 3\nModel: opus\nDo the sync."))
+
+    def test_implementer_opus_without_mark_denied(self):
+        self.assertDenied(call(subagent_type="my-implementer", model="opus", prompt="Task 3"))
+        self.assertDenied(call(subagent_type="my-implementer", model="Opus"))
+
+    def test_implementer_sonnet_allowed(self):
+        self.assertIsNone(call(subagent_type="my-implementer", model="sonnet", prompt="x"))
+
+    def test_reviewer_sonnet_allowed(self):
+        self.assertIsNone(call(subagent_type="my-reviewer", model="sonnet"))
 
     def test_scout_sonnet_allowed(self):
         self.assertIsNone(call(subagent_type="my-scout", model="sonnet"))
