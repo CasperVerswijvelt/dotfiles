@@ -57,7 +57,7 @@ How I use it day to day: [`claude/README.md`](claude/README.md).
 - **Gates as git hooks**: the contract names the checks and the hooks that run them
   (pre-commit for the fast gate, pre-push for the full one), so they cannot be skipped.
 - **Startup pull**: a `SessionStart` hook in `settings.json` runs
-  `claude/tools/dotfiles-pull`, which fast-forwards the repo and warns when it cannot (dirty or diverged).
+  `claude/tools/dotfiles-pull`, which fast-forwards the repo and warns when it cannot (dirty or diverged). It skips the pull and warns when HEAD is detached, off main, or has no upstream.
 - **Session titles**: a `UserPromptSubmit` hook (`claude/scripts/session-title.sh`) names
   a session `PROJECT: THREE-WORD-SLUG` from its first prompt, using Haiku. Outside a git
   repo there is no `PROJECT:` prefix. The instruction lives in `claude/session-title.md`.
