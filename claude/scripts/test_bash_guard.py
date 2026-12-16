@@ -37,25 +37,25 @@ CASES = [
     (f"rm -rf {WT}/n/.GIT", None),
     (f"rm -rf {WT}/n/x/.Git", None),
     (f"rm -rf {WT}/../x", None),
-    (f"rm -rf {WT}/x $HOME", None),
-    (f"rm -rf {WT}/$X", None),
-    (f"rm -rf {WT}/$(pwd)", None),
+    (f"rm -rf {WT}/x $HOME", "deny"),
+    (f"rm -rf {WT}/$X", "deny"),
+    (f"rm -rf {WT}/$(pwd)", "deny"),
     (f"rm -rf {WT}/x; ls", None),
     (f"rm -rf {WT}/x > /dev/null", None),
-    ("rm -rf /Users/me/Developer/*/.claude/worktrees/a/x", None),
-    ("rm -rf /Users/me/Developer/p/.claude/worktrees/*/x", None),
+    ("rm -rf /Users/me/Developer/*/.claude/worktrees/a/x", "deny"),
+    ("rm -rf /Users/me/Developer/p/.claude/worktrees/*/x", "deny"),
     ("rm -rf /Users/me/Developer/p", None),
     (f"rm -rf {TMP}/x", "allow"),
     ("rm -rf /tmp/claude-501/-Users-x-proj/sess-1/x", "allow"),
     ("rm -rf /private/tmp/claude-501", None),
-    ("rm -rf /private/tmp/claude-501/*/x", None),
+    ("rm -rf /private/tmp/claude-501/*/x", "deny"),
     ("rm -rf /private/tmp/claude-501/p/x", None),
     ("rm -rf /private/tmp/other/a/b", None),
     ("rm -rf /", None),
-    ("rm -rf ~/x", None),
-    ("rm -rf $S/x", None),
-    ("rm ../x", None),
-    ("rm game/x", None),
+    ("rm -rf ~/x", "deny"),
+    ("rm -rf $S/x", "deny"),
+    ("rm ../x", "deny"),
+    ("rm game/x", "deny"),
     ("rm --no-preserve-root -rf " + WT + "/x", None),
     (f"rm -rf {WT}/n//", None),
     (f"rm -rf {WT}/n/.", None),
@@ -66,6 +66,38 @@ CASES = [
     (f"rm -rf {WT}/n/.g*", None),
     (f"rm -rf {WT}/n/.[!.]*", None),
     (f"rm -rf {WT}/n/.*", None),
+    # deny kinds: a variables and expansions, b relative or glob in a folder, c cwd or parent, d mounts
+    ("rm -rf \"$D/$1\"", "deny"),
+    ("rm -f `pwd`/x", "deny"),
+    ("rm -rf \"${TMPDIR}x\"", "deny"),
+    ("ls && rm -f $M/check/*.png", "deny"),
+    ("rm -f '$X'", "deny"),  # single-quoted $ is literal: relative, so kind b
+    (f"rm -f '{WT}/a$b'", "allow"),
+    ("rm shots/*", "deny"),
+    ("rm /a/*/b", "deny"),
+    ("rmdir /a/b", None),
+    ("rm /mnt/disk/x", "deny"),
+    ("rm -rf /Volumes/Backup/x", "deny"),
+    ("rm /media/usb/x", "deny"),
+    ("git rm foo", None),
+    ("echo rm $X", None),
+    ("git rm $X && echo rm ~", None),
+    (f"rm -rf {WT}/x > /dev/null", None),
+    ("cat <<'EOF'\nimport os\nrm -rf $X\nEOF", None),
+    ("python3 - <<EOF\nos.system('rm -rf $HOME')\nEOF\nrm -rf $Y", "deny"),
+    (f"for f in {WT}/a {WT}/b; do rm \"$f\"; done", "deny"),
+    (f"for f in a b; do rm {WT}/$f; done", "deny"),
+    ("if true; then rm -rf $X; fi", "deny"),
+    ("(rm -rf $X)", "deny"),
+    ("{ rm -rf $X; }", "deny"),
+    ("sudo rm -rf $X", "deny"),
+    ("/bin/rm -rf $X", "deny"),
+    ("nohup rm -rf $X", "deny"),
+    ("env FOO=1 rm $X", "deny"),
+    ("command rm $X", "deny"),
+    ("time rm $X", "deny"),
+    ("xargs rm $X", None),
+    ("find . -exec rm $X", None),
     ("git status", None),
     ("ls " + WT, None),
 ]
@@ -97,6 +129,19 @@ class BashGuardTest(unittest.TestCase):
             self.assertIsNone(run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})))
         finally:
             os.remove(d)
+
+    def test_cwd_and_parent(self):
+        def go(cmd, cwd):
+            out = run(json.dumps({"tool_name": "Bash", "cwd": cwd, "tool_input": {"command": cmd}}))
+            return out["hookSpecificOutput"] if out else None
+        for cmd in (f"rm {WT}/.restored && rmdir {WT}", f"rmdir {WT}/", f"rm -rf {WT}/..", "rm -rf .", "rmdir /"):
+            out = go(cmd, WT)
+            self.assertEqual(out["permissionDecision"], "deny", cmd)
+            self.assertIn("working directory", out["permissionDecisionReason"], cmd)
+        out = go(f"rm -rf {WT}/x", WT)
+        self.assertEqual(out["permissionDecision"], "allow")
+        out = go(f"rm -rf '{WT}/*'", WT + "/sub")  # quoted literal *: not the cwd
+        self.assertNotIn("working directory", (out or {}).get("permissionDecisionReason", ""))
 
     def test_deny_reason(self):
         out = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cd /x && make"}}))
