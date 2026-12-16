@@ -11,7 +11,7 @@ areas) comes from the project's `## Workflow contract` and the files it points t
 
 ## Running it
 
-The agent that starts the review (the orchestrator or the feature session) runs the area reviewers, verifiers and judge, each a `my-reviewer` (a reviewer has no Agent tool, so it cannot start the others). **Model:** Opus (the agent default) for the correctness, protocol and security areas, verifiers of their findings and the judge; pass `model: sonnet` for the test audit, test trim, docs, architecture and UI and product areas. A one-reviewer-per-task review covers correctness, so it runs on Opus. Never inline in a context that
+The agent that starts the review (the orchestrator or the feature session) runs the area reviewers, verifiers and judge, each a `my-reviewer` (a reviewer has no Agent tool, so it cannot start the others). **Model:** Opus (the agent default) for the correctness, protocol and security areas and the judge; pass `model: sonnet` for the test audit, test trim, docs, architecture and UI and product areas. A verifier runs on the same model as the area whose finding it checks; the round-2 verifier and the judge run on Opus. The default one-reviewer-per-task review stays on Opus (Casper decided: it is mostly correctness). Never inline in a context that
 wrote the code. Each agent's prompt holds only the refs (`base...head`), the ticket and
 the approved approach and, when Casper asked for shots, the pair paths: never the author's rationale or a hint where to look. Commit first.
 

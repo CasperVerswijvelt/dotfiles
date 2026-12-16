@@ -5,7 +5,7 @@ only shows how they fit.
 
 ## Setup
 
-One Opus **feature session** per feature (I run 1 to 2 at once). It discusses the feature
+One Opus **feature session** per feature (I run several at once). It discusses the feature
 with me, may read code and mock it up, gets a plan review, ships the plan, then starts the
 agents itself: `my-implementer` for one task, `my-reviewer` to review it, `my-scout` for
 lookups and gate runs, `my-orchestrator` only for a plan with several tasks (size rule: `my-feature-flow`). It answers their
