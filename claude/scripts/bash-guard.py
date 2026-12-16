@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """PreToolUse hook on Bash: deny cd followed by more commands, allow rm on safe absolute paths.
 
+Also denies rm/rmdir targets Claude Code prompts for even in bypass mode (variables, relative
+paths, the working directory or a parent, mounted drives): a deny returns at once, a prompt blocks.
+
 Everything else passes through (no output) so the normal permission flow applies.
 """
 import json
@@ -12,7 +15,18 @@ CD_REASON = "Run it without cd: use absolute paths, one plain command (Shell hyg
 GLOB = r"[^/*?\[\]{}]+"
 WORKTREE = re.compile(r"^/Users/me/Developer/" + GLOB + r"/\.claude/worktrees/" + GLOB + r"/(.+)$")
 TMP = re.compile(r"^/(?:private/)?tmp/claude-501/" + GLOB + r"/(.+)$")
+DYN_REASON = "rm needs a literal absolute path: no variables, ~ or substitutions (Claude Code prompts for these even in bypass mode)."
+REL_REASON = "rm needs an absolute path with a glob only in the last part (Claude Code prompts otherwise)."
+CWD_REASON = ("Don't remove your own working directory or a parent: use `git -C <main repo> worktree remove <path>`, "
+              "or leave it to the my-worktree-cleanup skill.")
+MNT_REASON = "rm on a mounted drive prompts even in bypass mode: ask Casper or use the device's own tools."
+MOUNTS = ("/mnt", "/Volumes", "/media")
 FLAGS = re.compile(r"^-[rRfvdI]+$")
+
+
+class Tok(str):
+    """A token. dyn: it held an unquoted or double-quoted $, backtick or leading ~."""
+    dyn = False
 
 
 def split(cmd):
@@ -21,15 +35,18 @@ def split(cmd):
     Splits on unquoted ; & | newline. ok is False when the command uses
     redirects, substitutions, variables or anything this lexer does not model.
     """
-    segs, toks, cur, has = [], [], [], False
+    segs, toks, cur, has, dyn = [], [], [], False, False
     ok = True
+    pending = []  # heredoc delimiters waiting for the next newline
     i, n = 0, len(cmd)
 
     def end_tok():
-        nonlocal cur, has
+        nonlocal cur, has, dyn
         if has:
-            toks.append("".join(cur))
-        cur, has = [], False
+            t = Tok("".join(cur))
+            t.dyn = dyn
+            toks.append(t)
+        cur, has, dyn = [], False, False
 
     def end_seg():
         nonlocal toks
@@ -39,6 +56,14 @@ def split(cmd):
 
     while i < n:
         c = cmd[i]
+        if cmd.startswith("<<", i) and not cmd.startswith("<<<", i):
+            m = re.compile(r"""<<-?[ \t]*(?:'([^']*)'|"([^"]*)"|([^\s;&|<>()]+))""").match(cmd, i)
+            if m:
+                pending.append(next(g for g in m.groups() if g is not None))
+                ok = False
+                end_tok()
+                i = m.end()
+                continue
         if c == "'":
             j = cmd.find("'", i + 1)
             if j < 0:
@@ -57,6 +82,8 @@ def split(cmd):
             body = cmd[i + 1:j]
             if "$" in body or "`" in body or "\\" in body:
                 ok = False
+            if "$" in body or "`" in body:
+                dyn = True
             cur.append(body.replace("*", "\0*"))
             has, i = True, j + 1
             continue
@@ -66,9 +93,19 @@ def split(cmd):
             continue
         if c in "$`<>()":
             ok = False
+        if c in "$`" or (c == "~" and not has):
+            dyn = True
         if c in ";&|\n":
             end_seg()
             i += 1
+            if c == "\n":
+                for delim in pending:
+                    while i < n:
+                        j = cmd.find("\n", i)
+                        line, i = (cmd[i:], n) if j < 0 else (cmd[i:j], j + 1)
+                        if line.strip() == delim:
+                            break
+                pending.clear()
             continue
         if c in " \t":
             end_tok()
@@ -125,6 +162,46 @@ def safe_rm(seg):
     return bool(targets) and all(safe_target(t) for t in targets)
 
 
+def rm_targets(seg):
+    """Targets of an rm/rmdir command segment, or None when the segment is another command."""
+    if not seg or seg[0] not in ("rm", "rmdir"):
+        return None
+    out, opts, skip = [], True, False
+    for a in seg[1:]:
+        if skip:
+            skip = False
+        elif re.match(r"^\d*[<>]", a):
+            skip = re.fullmatch(r"\d*[<>]+&?", a) is not None  # redirect: its file is not a target
+        elif opts and a == "--":
+            opts = False
+        elif opts and a.startswith("-"):
+            continue
+        else:
+            out.append(a)
+    return out
+
+
+def rm_denial(t, cwd):
+    """Reason to deny one rm target, or None."""
+    if t.dyn:
+        return DYN_REASON
+    p = t.replace("\0*", "")
+    if cwd and not any(c in p for c in "*?["):
+        full = os.path.normpath(p if p.startswith("/") else os.path.join(cwd, p))
+        for a, b in ((full, cwd), (os.path.realpath(full), os.path.realpath(cwd))):
+            a, b = a.rstrip("/") or "/", b.rstrip("/") or "/"
+            if a == "/" or b == a or b.startswith(a + "/"):
+                return CWD_REASON
+    if p.startswith("/"):
+        norm = os.path.normpath(p)
+        if any(norm == m or norm.startswith(m + "/") for m in MOUNTS):
+            return MNT_REASON
+    parts = p.split("/")
+    if not p.startswith("/") or any(c in x for x in parts[:-1] for c in "*?["):
+        return REL_REASON
+    return None
+
+
 def decide(data):
     """Return ('deny', reason), ('allow', reason) or None."""
     if not isinstance(data, dict) or data.get("tool_name") != "Bash":
@@ -136,6 +213,12 @@ def decide(data):
     for i, s in enumerate(segs):
         if s[0] in ("cd", "pushd") and i < len(segs) - 1:
             return "deny", CD_REASON
+    cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
+    for s in segs:
+        for t in rm_targets(s) or []:
+            reason = rm_denial(t, cwd)
+            if reason:
+                return "deny", reason
     if ok and segs and all(safe_rm(s) for s in segs):
         return "allow", "rm on absolute paths inside a worktree or the claude tmp dir"
     return None
