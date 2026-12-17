@@ -25,5 +25,5 @@ A skill named in the prompt is read as a file, at `~/.claude/skills/<name>/SKILL
 - **Commit only when the prompt says so** (the prompt of the feature session or the orchestrator states it). Never push, open a PR or merge unless told.
 - **Stay in scope.** Note other problems you see; leave them alone.
 
-No interim status messages: report once, at the end, in at most 10 lines: what changed (files), test names, the gate result, and
+No interim status messages: report once, at the end, in at most 10 lines: what changed (files), test names, the gate result, one line with the net production line change (`git diff --stat` against the base, production code only), and
 anything surprising.
