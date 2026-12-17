@@ -33,6 +33,7 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
    - **architecture**: layering, reuse of existing helpers, over-engineering, dead code.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
+     Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
    - **UI and product** (one area, also where the contract names ui and product as
      extra areas): UI at every supported size, the project's UI rules, copy and l10n.
      Use it as a first-time user would. Can everything created be used? Does
@@ -71,7 +72,7 @@ change never claimed, or a refactor taste is a follow-up, never a finding.
 - **Major**: wrong in a rare reachable state; risky logic with no test (per the Tests rule in CLAUDE.md: never a missing layout, colour or copy test); a UI rule
   broken; logic duplicated where a shared helper exists; logic or state copied across blocks
   (save, validation, error or undo handling, a computation) where one helper or a loop over a
-  list would do (repeated calls of a shared component or function with different arguments are fine); dead code added; docs now
+  list would do (repeated calls of a shared component or function with different arguments are fine); a dedup, sharing or refactor change that grows production code, unless the report justifies each addition; dead code added; docs now
   contradicting the code; a product dead end; a requirement missing or unasked work added.
 - **Minor**: everything else. At most five reported.
 
@@ -113,6 +114,7 @@ Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, r
 Blockers (n) / Majors (n): file:line: defect. Failure: scenario.
 Minors (n): file:line: one line
 Unconfirmed (n) / Refuted (n): file:line: claim. Evidence.
+Net production LOC: <+/-n, tests and docs apart>
 Gate: <fast or full, result>. Verdict: mergeable | not: <what must close>.
 Ask Casper: <findings marked so, or none>
 Follow-ups: <one line each, or omit>
