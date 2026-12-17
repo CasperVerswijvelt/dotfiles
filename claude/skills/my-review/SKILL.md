@@ -62,7 +62,8 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
 A finding is caused by this change: a line it adds or changes, or a regression it
 causes elsewhere (cite both sites and the causal chain). It needs a concrete failure
 scenario and something the reviewer read. A pre-existing bug, a missing feature the
-change never claimed, or a refactor taste is a follow-up, never a finding.
+change never claimed, or a refactor taste is a follow-up, never a finding. Exception: a small
+pre-existing bug in code the change touches is fixed in the PR, not filed; only unrelated or large ones are filed.
 
 ## Severity
 
