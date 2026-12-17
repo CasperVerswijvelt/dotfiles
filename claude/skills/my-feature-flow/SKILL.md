@@ -124,7 +124,7 @@ merge or fix wave. A red full gate grades F in the final review.
 
 ## 5. Review
 
-Commit, then run `my-review` until it passes or round 2 ends. Fixes go to a fresh
+Commit, then run `my-review` until it passes or round 2 ends (a third round only as `my-review` Rounds allows). Fixes go to a fresh
 implementer and are committed before the next round. The implementer that did the task, or the last fix wave, lands its
 own commit (step 6): no separate land, publish, merge or PR-only agents. Version bump commits get no review.
 A fix after a failed land is a fix wave (gets the review rules) only if it changes more than the failing test.
