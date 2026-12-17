@@ -68,7 +68,7 @@ its cost goes in the plan file.
 decisions log and lists every question an implementer would still have to ask. The feature
 session answers each with Casper or records a default.
 
-**Required plan sections:** scope in and out; acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the implementer model rule in CLAUDE.md Roles applies); every open question
+**Required plan sections:** scope in and out (scope includes small fixes found in the code the change already touches; only unrelated or large finds become follow-up issues); acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the implementer model rule in CLAUDE.md Roles applies); every open question
 with Casper's answer or a stated default; "decide yourself" rules for small details; per look
 check, the device it needs (web, emulator, phone). Look and feel is signed off before
 shipping (mockup on the real UI; a test APK for blur, motion or insets). A worker hitting
