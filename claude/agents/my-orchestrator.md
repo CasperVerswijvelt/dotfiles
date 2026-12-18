@@ -30,7 +30,7 @@ subagents do the work.
   resumed with SendMessage (its report would route to the feature session and be lost). The session resumes only agents it started itself; a child that ends with a question goes into your report and you end, and the session hands the answer to a fresh agent. A task prompt
   includes landing, so one call does the task and lands it. Never hand back while a child
   you started is still running.
-- **Stay short-lived.** Delegate gate runs, rebases and tracker edits to a `my-scout` or
+- **Stay short-lived.** Delegate gate runs (name the contract's gate command in the prompt), rebases and tracker edits to a `my-scout` or
   `my-implementer`. End rather than idle through a long external wait: no Opus agent idles waiting.
 - **Durable state in the plan file** (checkboxes, rulings, defaults, open questions), so a
   fresh orchestrator can resume.

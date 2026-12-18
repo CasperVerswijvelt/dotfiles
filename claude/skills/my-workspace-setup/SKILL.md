@@ -41,6 +41,8 @@ not wanted (e.g. a personal account), skip it; do not ask to add it.
   settings, under skills.
 - Plugins superpowers, mattpocock-skills, chrome-devtools-mcp: off via `settings.json`.
 - Claude in Chrome (3 calls, 2 sessions): leave on, it costs only tool names.
+- `my-scout` has `omitClaudeMd: true` (no CLAUDE.md in its context); its prompt carries the gate command.
+- `CLAUDE_CODE_DISABLE_CLAUDE_API_SKILL=1` in `settings.json` env drops the bundled claude-api skill.
 
 ## Steps
 
