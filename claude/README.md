@@ -49,7 +49,7 @@ Other skills fire on their own descriptions: `my-feature-flow` (starting a chang
 (reviews), `my-decision-log` (a settled decision), `my-consistency-sweep` (on request), `my-worktree-cleanup` (stale worktrees: list, then remove the ones I approve).
 `my-workspace-setup` (new account, missing connector, trimming startup context) lists what to connect
 and what to turn off. `claude/scripts/tool-usage.py` counts MCP and skill calls over the last N days.
-`claude/scripts/agent-guard.py` is a PreToolUse hook that denies Opus on `my-scout`, denies Opus on `my-implementer` unless the prompt carries the plan's `Model: opus` line, and denies `general-purpose` agents.
+`claude/scripts/agent-guard.py` is a PreToolUse hook that denies Opus on `my-scout`, denies Opus on `my-implementer` unless the prompt carries the plan's `Model: opus` line, and denies the costly built-in agent types (`general-purpose`, `claude`, `Explore`, `Plan`, or none given), naming the `my-*` replacement.
 
 `claude/scripts/bash-guard.py` is a PreToolUse hook on Bash. It denies `cd`/`pushd` followed by more commands, and allows `rm` without a prompt when every target is an absolute path inside an agent worktree or the claude tmp dir. Everything else passes through.
 
@@ -57,7 +57,7 @@ and what to turn off. `claude/scripts/tool-usage.py` counts MCP and skill calls 
 
 | Dotfiles (generic, this repo) | Project repo |
 |---|---|
-| Roles and rules: `claude/CLAUDE.md`; feature-session rules: `claude/output-styles/main-thread.md` | The `## Workflow contract` in its `CLAUDE.md` |
+| Rules every agent needs: `claude/CLAUDE.md`; roles and git rules: `claude/skills/my-feature-flow`; feature-session rules: `claude/output-styles/main-thread.md` | The `## Workflow contract` in its `CLAUDE.md` |
 | Skills `my-*` and agents `my-*` | Gate and land scripts, git hooks |
 | Retro tools: `claude/tools/retro` | Plans, tracker or status file |
 | Contract template: `claude/contract-template.md` | Decisions log, review rubric |
