@@ -36,12 +36,17 @@ not wanted (e.g. a personal account), skip it; do not ask to add it.
 - Slack connector: 0 calls.
 - Duplicate claude.ai Gitlab connector (see Needed).
 - claude.ai account skills with 0 calls: docx, pptx, xlsx, pdf, morning, google-workspace,
-  and `docs` (goes with Claude Docs). Only Casper can switch these off, in claude.ai
+  `docs` (goes with Claude Docs), iphone-widget-builder, android-widget-builder,
+  import-memory, deep-research and skill-creator (0 uses in 30 days). Only Casper can switch these off, in claude.ai
   settings, under skills.
 - Plugins superpowers, mattpocock-skills, chrome-devtools-mcp: off via `settings.json`.
 - Claude in Chrome (3 calls, 2 sessions): leave on, it costs only tool names.
 
 ## Steps
+
+`ENABLE_TOOL_SEARCH` is set to `true` in `settings.json`, so MCP tools stay deferred. The agent
+guard (`claude/scripts/agent-guard.py`) blocks the built-in agent types `general-purpose`,
+`claude`, `Explore` and `Plan`; use `my-scout`, `my-implementer` or `my-reviewer`.
 
 1. Check the `~/.claude` links (settings.json, CLAUDE.md, skills) point into dotfiles.
    If not, run `install.sh`.

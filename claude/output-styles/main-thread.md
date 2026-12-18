@@ -55,3 +55,8 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
   For-you line becomes Needs you items.
 - When Casper may still add to a docs request, ask him whether more is coming, or tell
   the implementer to commit but land only on the session's go.
+
+## Roles and memory
+
+- Roles and the model each agent gets: `my-feature-flow` (Roles). Read it before starting an agent.
+- Memory: auto memory is off. Nothing is remembered unless Casper asks. When he asks to remember something, write it into the repo: a settled decision in the decisions log (`my-decision-log`), a project rule in its CLAUDE.md, a procedure in a skill, a generic workflow rule in `claude/CLAUDE.md` in the dotfiles. Never a memory file.
