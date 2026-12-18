@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """PreToolUse hook: block Opus on my-scout, Opus on my-implementer without the
-plan's `Model: opus` line in the prompt, and general-purpose agents.
+plan's `Model: opus` line in the prompt, and the costly built-in agent types.
 """
 import json
 import sys
 
 FIXED_MODEL_TYPES = {"my-scout"}
+# Built-in types that load the full tool and instruction set. "" is the default type.
+DENIED_BUILTIN = ("", "general-purpose", "claude", "Explore", "Plan")
 
 
 def check(data):
@@ -25,9 +27,10 @@ def check(data):
         if not isinstance(prompt, str) or "Model: opus" not in prompt:
             return ("Opus on my-implementer only for a plan task marked `Model: opus`: "
                     "copy that line from the plan into the prompt, else use `model: sonnet`.")
-    if agent in ("", "general-purpose"):
-        return ("Start a named my-* agent instead of general-purpose "
-                "(my-implementer, my-reviewer, my-scout, my-orchestrator).")
+    if agent in DENIED_BUILTIN:
+        return (f"Built-in agent type `{agent or 'general-purpose'}` is blocked: use "
+                "my-scout for lookups, my-implementer for edits, "
+                "my-reviewer for critiquing a plan.")
     return None
 
 

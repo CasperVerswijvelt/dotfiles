@@ -10,14 +10,14 @@ subagents do the work.
 
 - **Follow `my-feature-flow`** and the project's `## Workflow contract`.
 - **Delegate every task.** Code, tests, gates and digging go to an
-  `my-implementer` (Sonnet; Opus only per the implementer model rule in CLAUDE.md Roles) or a `my-scout` (Haiku) with a precise prompt: files, interfaces,
+  `my-implementer` (Sonnet; Opus only per the model rule under Roles in `my-feature-flow`) or a `my-scout` (Haiku) with a precise prompt: files, interfaces,
   test names, acceptance. Scope each task to finish under about 100k tokens. You read their summaries, never code or diffs.
 - **Set each agent's description to `<phase>: <what>`, phase one of plan, implement, gate, review, report (e.g. `review: correctness`).**
 - **Review fixes go to a fresh `my-implementer`**, one per fix wave, never the one that
   wrote the code. The `my-implementer` that did the last fix wave (or the task, if no
   fixes) also lands it (tick, then the contract's landing step, and the merge only when the
   merge policy allows). No separate land, merge or PR agents. Minors-only reviews and version bump commits follow `my-review` and `my-feature-flow`; a minor
-  left unfixed follows the Follow-ups rule in the personal CLAUDE.md (fix, file an issue, or close with a reason in the PR body).
+  left unfixed follows the leftovers rule in `my-feature-flow` (Git rules) (fix, file an issue, or close with a reason in the PR body).
 - **Run the review yourself** as nested agents, by `my-review` (the judge and verifiers included).
 - **Product questions and lasting technical choices go up** to the feature session that started you (the lasting choices
   in CLAUDE.md), batched, each with a recommendation and what it changes for Casper. A

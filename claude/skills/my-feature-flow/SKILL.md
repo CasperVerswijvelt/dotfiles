@@ -13,6 +13,38 @@ project's `## Workflow contract` first: its stage picks the path in step 6.
 
 Agent descriptions follow the rule in `my-orchestrator`.
 
+## Roles
+
+| Role | Model | Job |
+|---|---|---|
+| Feature session | Opus | One per feature: product decisions with Casper, the plan, starts agents, closes the plan. |
+| `my-orchestrator` | Opus | One plan with several tasks, delegated end to end. |
+| `my-implementer` | Sonnet; Opus only for a task the plan marks `Model: opus` | One task from a precise prompt. |
+| `my-reviewer` | Opus or Sonnet by area (`my-review`) | One review area, one verification, or the judgement. |
+| `my-scout` | Haiku, Sonnet for code-tracing lookups | Checkable lookups; runs the fast or full gate and reports failures. |
+
+- Each `my-*` agent sets its own model. Pass `model: opus` to an implementer only for a task the plan marks `Model: opus`, and copy that line into its prompt (the hook denies Opus otherwise); a fix wave inherits the mark of the task it fixes, while merges, land and close steps and unmarked tasks run on Sonnet. Pass `model: sonnet` to a reviewer for the Sonnet areas of `my-review`, `model: sonnet` for a scout lookup that traces callers or ownership across files (a hook blocks Opus on a scout).
+- A subagent saw none of your conversation: its prompt carries everything it needs.
+
+## Git rules
+
+- After a `my-review` grade of A- or better the agent that lands the graded change (its prompt says so) pushes and opens the PR or MR without
+  asking, whatever the change's size, the agent type or docs-only. No new PR or MR and no push
+  to an open one without that grade. Casper merges, unless the contract's merge policy lets the
+  agent merge (that includes pushing the base).
+- A worktree you create (`git worktree add`, or an agent isolation worktree) you remove
+  once its work is merged into its target or pushed and reported (`git worktree remove`,
+  never `--force`). Never remove one holding uncommitted or unpushed work. Leftovers: the
+  `my-worktree-cleanup` skill.
+- A plan file is deleted once implemented, in the change that implements it (the last
+  task's commit or the plan-close step), so no plan ever reaches the base branch.
+- Every leftover from a change is fixed in the PR (small fixes in touched code always are), filed as an issue in the contract's
+  `Follow-ups:` tracker (real work only, one issue each, linked from the PR body), or closed
+  with a one-line reason in the PR body. Notes that are not real work are not filed.
+- Releases: when Casper asks for one, the version bump commit and the release tag go
+  directly on the base branch, pushed without a PR. A project's contract can override
+  this.
+
 ## 1. Branch off the base
 
 Work continues on the plan's feature branch, where `docs/plans/<feature>.md` lives until
@@ -68,7 +100,7 @@ its cost goes in the plan file.
 decisions log and lists every question an implementer would still have to ask. The feature
 session answers each with Casper or records a default.
 
-**Required plan sections:** scope in and out (scope includes small fixes found in the code the change already touches; only unrelated or large finds become follow-up issues); acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the implementer model rule in CLAUDE.md Roles applies); every open question
+**Required plan sections:** scope in and out (scope includes small fixes found in the code the change already touches; only unrelated or large finds become follow-up issues); acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the model rule under Roles applies); every open question
 with Casper's answer or a stated default; "decide yourself" rules for small details; per look
 check, the device it needs (web, emulator, phone). Look and feel is signed off before
 shipping (mockup on the real UI; a test APK for blur, motion or insets). A worker hitting
@@ -104,7 +136,7 @@ the base if the merge policy allows (through the contract's landing step when it
 push. Run the full gate once first.
 
 **Plan close** is light (on the single-task path the landing implementer does it in its
-landing call and the session only reports): delete the plan file (leftovers follow the Follow-ups rule: fixed, filed as linked issues, or closed with a reason in the PR body), point the tracker at what is next, run the
+landing call and the session only reports): delete the plan file (leftovers follow the leftovers rule under Git rules: fixed, filed as linked issues, or closed with a reason in the PR body), point the tracker at what is next, run the
 contract's `Cleanup` command (with none, remove the task's own worktrees and merged
 branches, with `my-worktree-cleanup`'s script). The same cleanup follows a standalone change.
 Stop only processes the feature itself started (its emulator lease, dev servers, flutter/dart
@@ -125,7 +157,7 @@ security also gets a closing review at its own close; other plans get none.
    Its description ends with a "Local review" section from the `my-review` Report: the grade per round, each blocker, major and minor with how it closed (fixed, waived, kept on purpose with reason, or the issue filed for it), and what was not done (device test, full gate parts not run).
 5. After posting: sync by merging the base in, never force-push. New commits get a
    round-2 review.
-6. Casper merges. Releases follow the Releases rule in `~/dotfiles/claude/CLAUDE.md`, never on the branch.
+6. Casper merges. Releases follow the Releases rule under Git rules, never on the branch.
 
 ## Device checks
 
