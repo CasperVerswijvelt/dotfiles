@@ -93,7 +93,7 @@ closes by a fix or by Casper's explicit waiver, which becomes a filed issue.
 
 ## Rounds
 
-At most two. What follows a review:
+At most two, plus the third round below. What follows a review:
 
 | Findings | Fix wave | Round 2 |
 |---|---|---|
@@ -105,7 +105,7 @@ Skip the round-2 verifier when the fix wave touched only minors or docs (12 such
 
 A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules) (an issue linked from the PR body, or closed with a reason in the Local review section).
 
-Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. Anything else still open after round 2 goes to Casper as a decision.
+Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision.
 
 ## Report
 
