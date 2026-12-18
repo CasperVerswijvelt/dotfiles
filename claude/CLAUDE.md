@@ -46,7 +46,7 @@ running after about 3 minutes to the background, whatever the Bash timeout, so a
 return within about 3 minutes and is rerun (exit 75 by convention). Never background a
 command and then end the turn. Such a long command never shares a command with a commit.
 No pgrep loops. Heavy runs (app test suites,
-full builds) go through `~/dotfiles/claude/tools/heavy-slot`, which queues them (slots scale with RAM and cores) .
+full builds) go through `~/dotfiles/claude/tools/heavy-slot`, which queues them (slots scale with RAM and cores).
 In an agent it runs the job detached and returns within about 3 minutes: exit 75 means run the same command again to attach (never a different command in between). Subagents have no Monitor, and macOS has no `timeout`. Never
 write a `sleep` polling loop into a command; a repo script or tool that blocks in one foreground call is fine if it returns within that 3 minutes. Never `sed -i`: use Edit or python3.
 `rm` and `rmdir` take literal absolute paths, with a glob only in the last part, never your own working directory or a parent (a hook denies the rest, since Claude Code prompts for them even in bypass mode).
