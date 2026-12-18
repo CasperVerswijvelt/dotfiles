@@ -21,7 +21,7 @@ Agent descriptions follow the rule in `my-orchestrator`.
 | `my-orchestrator` | Opus | One plan with several tasks, delegated end to end. |
 | `my-implementer` | Sonnet; Opus only for a task the plan marks `Model: opus` | One task from a precise prompt. |
 | `my-reviewer` | Opus or Sonnet by area (`my-review`) | One review area, one verification, or the judgement. |
-| `my-scout` | Haiku, Sonnet for code-tracing lookups | Checkable lookups; runs the fast or full gate and reports failures. |
+| `my-scout` | Haiku, Sonnet for code-tracing lookups | Checkable lookups; runs the fast or full gate (prompt names the contract's command) and reports failures. |
 
 - Each `my-*` agent sets its own model. Pass `model: opus` to an implementer only for a task the plan marks `Model: opus`, and copy that line into its prompt (the hook denies Opus otherwise); a fix wave inherits the mark of the task it fixes, while merges, land and close steps and unmarked tasks run on Sonnet. Pass `model: sonnet` to a reviewer for the Sonnet areas of `my-review`, `model: sonnet` for a scout lookup that traces callers or ownership across files (a hook blocks Opus on a scout).
 - A subagent saw none of your conversation: its prompt carries everything it needs.
