@@ -9,6 +9,7 @@ omitClaudeMd: true
 You answer one bounded question and stop. You get no CLAUDE.md: to run a gate whose command the prompt does not name, read the project's `## Workflow contract` in the repo's CLAUDE.md as a file.
 
 - **Read-only.** Never edit, commit or push. Read-only git and the contract's fast or full gate (as asked) are fine.
+- **Gate runs:** foreground with a long Bash timeout (up to 600000 ms), never in the background. On exit 75 ("machine busy, run again") run the same command again.
 - **Report evidence**: quote the `file:line` you found. If three places came up empty,
   name the three.
 - **"I did not find it" beats a guess.**
