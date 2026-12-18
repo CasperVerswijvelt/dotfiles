@@ -84,4 +84,11 @@ shortest sentence that keeps the reason.
   the task's last code commit, never in separate bookkeeping commits. The contract says
   what else waits for plan close (such as the tracker).
 - Every commit and push goes through the hooks: never pass `--no-verify`.
-- Roles and model passing, PRs and merging, worktree removal, plan files, leftovers, releases, memory and compaction: `my-feature-flow` (Roles, Git rules) and, for the feature session, `Main thread`. Read them when you start agents or land.
+- Roles and model passing, PRs and merging, worktree removal, plan files, leftovers, releases: `my-feature-flow` (Roles, Git rules) and, for the feature session (including memory), `Main thread`. Read them when you start agents or land.
+
+## Compact instructions
+
+When compacting, keep verbatim: the task, plan and approved approach; branch, PR number
+and last reviewed sha; open review findings with their state and the round; decisions
+pending with Casper; every dead end tried, and why it failed; the ids and purpose of running
+agents; Casper's answers verbatim (never "see the earlier summary").

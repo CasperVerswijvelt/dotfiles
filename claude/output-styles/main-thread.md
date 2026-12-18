@@ -56,11 +56,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 - When Casper may still add to a docs request, ask him whether more is coming, or tell
   the implementer to commit but land only on the session's go.
 
-## Roles, memory, compaction
+## Roles and memory
 
 - Roles and the model each agent gets: `my-feature-flow` (Roles). Read it before starting an agent.
-- Memory: auto memory is off. Nothing is remembered unless Casper asks. When he asks to remember something, write it into the repo: a settled decision in the decisions log (`my-decision-log`), a project rule in its CLAUDE.md, a procedure in a skill, a generic workflow rule here in the dotfiles. Never a memory file.
-- When compacting, keep verbatim: the task, plan and approved approach; branch, PR number
-  and last reviewed sha; open review findings with their state and the round; decisions
-  pending with Casper; every dead end tried, and why it failed; the ids and purpose of running
-  agents; Casper's answers verbatim (never "see the earlier summary").
+- Memory: auto memory is off. Nothing is remembered unless Casper asks. When he asks to remember something, write it into the repo: a settled decision in the decisions log (`my-decision-log`), a project rule in its CLAUDE.md, a procedure in a skill, a generic workflow rule in `claude/CLAUDE.md` in the dotfiles. Never a memory file.
