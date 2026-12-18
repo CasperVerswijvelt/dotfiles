@@ -5,7 +5,8 @@
     "CLAUDE_CODE_PLUGIN_DIRS": "~/.claude/mods/agent-tree",
     "CLAUDE_CODE_PLUGIN_DIR_WATCH": "1",
     "DISABLE_AUTOUPDATER": "1",
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000"
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000",
+    "ENABLE_TOOL_SEARCH": "true"
   },
   "permissions": {
     "disableAutoMode": "disable"
