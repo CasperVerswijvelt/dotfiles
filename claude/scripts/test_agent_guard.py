@@ -57,8 +57,16 @@ class AgentGuardTest(unittest.TestCase):
     def test_old_task_name_checked(self):
         self.assertDenied(call(tool="Task", subagent_type="general-purpose"))
 
+    def test_costly_builtin_types_denied_with_replacement(self):
+        for t in ("general-purpose", "claude", "Explore", "Plan"):
+            out = call(subagent_type=t, prompt="x")
+            self.assertDenied(out)
+            reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+            for name in ("my-scout", "my-implementer", "my-reviewer"):
+                self.assertIn(name, reason, t)
+
     def test_other_types_allowed(self):
-        for t in ("my-orchestrator", "fork", "Explore", "Plan", "web-fetch", "claude"):
+        for t in ("my-orchestrator", "fork", "web-fetch", "statusline-setup"):
             self.assertIsNone(call(subagent_type=t, model="opus"), t)
 
     def test_non_agent_tool_allowed(self):
