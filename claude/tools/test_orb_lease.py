@@ -9,7 +9,7 @@ import unittest
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb-lease")
 
 FAKE_ORB = """#!/bin/sh
-[ -e "$FAKE_ORB_DIR/fail_$1" ] && { echo "boom" >&2; exit 1; }
+[ -e "$FAKE_ORB_DIR/fail_$1" ] && { [ -e "$FAKE_ORB_DIR/up_despite_fail" ] && echo Running > "$FAKE_ORB_DIR/state"; echo "boom" >&2; exit 1; }
 # fake orb: state in $FAKE_ORB_DIR/state, calls logged to $FAKE_ORB_DIR/calls
 echo "$1" >> "$FAKE_ORB_DIR/calls"
 case "$1" in
@@ -124,10 +124,22 @@ class OrbLeaseTest(unittest.TestCase):
 
     def test_failed_start_still_claims_so_stop_follows(self):
         open(os.path.join(self.fake, "fail_start"), "w").close()
+        open(os.path.join(self.fake, "up_despite_fail"), "w").close()  # it comes up, the call still fails
         self.assertEqual(self.run_tool("acquire", "a").returncode, 1)
-        self.orb_state("Running")  # it came up after the start call gave up
+        self.assertEqual(self.orb_state(), "Running")
         self.assertEqual(self.run_tool("status").returncode, 0)
         self.assertEqual(self.orb_state(), "Stopped")
+
+    def test_failed_start_never_up_does_not_claim(self):
+        flag = os.path.join(self.fake, "fail_start")
+        open(flag, "w").close()
+        self.assertEqual(self.run_tool("acquire", "a").returncode, 1)
+        os.unlink(flag)
+        self.orb_state("Running")  # Casper starts it by hand
+        self.assertEqual(self.run_tool("acquire", "b").returncode, 0)
+        self.run_tool("release", "b")
+        self.assertEqual(self.orb_state(), "Running")
+        self.assertEqual(self.calls("stop"), 0)
 
     def test_busy_lock_exits_75(self):
         os.makedirs(self.state_dir)

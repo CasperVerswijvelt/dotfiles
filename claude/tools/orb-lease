@@ -20,12 +20,15 @@
 # ORB_LEASE_MAX_AGE ago. Stale holders are dropped on every command; if that leaves none and the lease
 # started OrbStack, it is stopped.
 # orb is found on PATH.
-# The started claim is written before `orb start` runs, so a start that fails or times out after OrbStack
-# came up still leaves the lease owning it; a failed stop keeps the flag too, so the next command retries.
+# The started claim is written before `orb start` runs. When the start fails or times out, `orb status` is read
+# again: if OrbStack is up the lease keeps the claim (a later command stops it), if still Stopped the claim is
+# cleared, so an OrbStack Casper starts by hand is never stopped. A failed stop keeps the flag, so the next
+# command retries.
 # Commands run under an exclusive state lock, held across the orb calls; a command that cannot get it
-# within ORB_LEASE_WAIT exits 75 ("busy, run again").
-# Env: ORB_LEASE_DIR (~/.cache/orb-lease), ORB_LEASE_MAX_AGE seconds (3600), ORB_LEASE_TIMEOUT seconds (120, per orb call),
-# ORB_LEASE_WAIT seconds (540, state lock wait, under the 10 min Bash cap).
+# within ORB_LEASE_WAIT exits 75 ("busy, run again"). Worst case of one command: the lock wait plus at most
+# three orb calls (status, start, status), 60 + 3 * 35 = 165 s, inside the ~3 minute agent window.
+# Env: ORB_LEASE_DIR (~/.cache/orb-lease), ORB_LEASE_MAX_AGE seconds (3600), ORB_LEASE_TIMEOUT seconds (35, per orb call),
+# ORB_LEASE_WAIT seconds (60, state lock wait).
 # Exit codes: 0 ok, 2 usage, 75 busy, 1 orb failed (not found, start or stop failed, unreadable status).
 import os
 import subprocess
@@ -37,8 +40,8 @@ import leaselib  # noqa: E402
 
 DIR = os.environ.get("ORB_LEASE_DIR") or os.path.expanduser("~/.cache/orb-lease")
 MAX_AGE = float(os.environ.get("ORB_LEASE_MAX_AGE", "3600"))
-TIMEOUT = float(os.environ.get("ORB_LEASE_TIMEOUT", "120"))
-WAIT = float(os.environ.get("ORB_LEASE_WAIT", "540"))
+TIMEOUT = float(os.environ.get("ORB_LEASE_TIMEOUT", "35"))
+WAIT = float(os.environ.get("ORB_LEASE_WAIT", "60"))
 
 
 def log(msg):
@@ -117,6 +120,9 @@ def cmd_acquire(owner, pid):
                 code, out = orb("start")
                 if code != 0:
                     log(f"orb start failed: {out}")
+                    if orb_state() == "stopped":
+                        state["started"] = False
+                        save(state)
                     return 1
         state["holders"][owner] = {"pid": pid, "time": time.time()}
         save(state)
