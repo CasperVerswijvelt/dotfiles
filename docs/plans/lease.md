@@ -78,7 +78,7 @@ Out:
 
 ## Tasks
 
-### T1a. Core and android port (Model: opus)
+### T1a. Core and android port (Model: opus) [done]
 Goal: `claude/tools/lease` with the resource registry, exclusive and shared kinds, `run`, android ported;
 `emulator-lease` becomes a shim.
 Files: `claude/tools/lease` (new), `claude/tools/leaselib.py`, `claude/tools/emulator-lease`,

@@ -1,4 +1,4 @@
-"""Shared by emulator-lease and orb-lease: state-dir lock, pid liveness, staleness, JSON lease files."""
+"""Shared by lease and orb-lease: state-dir lock, pid liveness, staleness, JSON lease files, FIFO queue."""
 import fcntl
 import json
 import os
@@ -73,3 +73,41 @@ def drop_file(path):
         os.unlink(path)
     except OSError:
         pass
+
+
+class Queue:
+    """FIFO tickets in <dir>/queue, numbered by <dir>/counter as in heavy-slot. Tickets of dead pids are dropped."""
+
+    def __init__(self, dir):
+        self.dir = dir
+        self.qdir = os.path.join(dir, "queue")
+
+    def take(self):
+        os.makedirs(self.qdir, exist_ok=True)
+        with open(os.path.join(self.dir, "counter"), "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.seek(0)
+            n = int(f.read().strip() or "0")
+            f.seek(0)
+            f.truncate()
+            f.write(str(n + 1))
+            path = os.path.join(self.qdir, f"{n:010d}.{os.getpid()}")
+            open(path, "w").close()
+        return path
+
+    def is_head(self, ticket):
+        for name in sorted(os.listdir(self.qdir)):
+            path = os.path.join(self.qdir, name)
+            if path == ticket:
+                return True
+            try:
+                pid = int(name.split(".")[1])
+            except (IndexError, ValueError):
+                pid = 0
+            if pid and alive(pid):
+                return False
+            drop_file(path)
+        return False
+
+    def leave(self, ticket):
+        drop_file(ticket)

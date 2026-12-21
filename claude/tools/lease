@@ -1,0 +1,701 @@
+#!/usr/bin/env python3
+# lease: start heavy local tools when work needs them, stop them when the last user is done.
+#   lease <resource> acquire <owner> [flags] [--pid PID]   take a lease; print the device id (if any)
+#   lease <resource> release <owner>                       drop the lease; stop the tool when it is no longer used
+#   lease <resource> status                                per slot: free, or owner, id, age
+#   lease <resource> run <name> [flags] -- <cmd...>        acquire, run cmd, release; exits with the cmd's exit code
+# Resources: android (exclusive, flag --avd NAME or env EMULATOR_AVD). `emulator-lease` is a shim for
+# `lease android`.
+# Kinds:
+#   exclusive: one owner per slot, at most MAX slots. Waiters queue FIFO until the wait limit, then exit 75.
+#     One lease file per slot (lease-N.json). release stops the slot's device and drops the lease only once
+#     the stop is verified; else it exits 1 and keeps the lease.
+#   shared: many holders on slot 0, one state file (lease.json). The tool is stopped after the last holder.
+#     It never queues: a busy state lock exits 75.
+# Both kinds adopt a tool that is already up with no lease (started by hand) and stop it when done.
+# Two usage forms:
+#   Script: `run` holds the lease as <name>-<own pid> with its own pid, runs cmd as a child and releases in a
+#     finally, also on SIGINT and SIGTERM (SIGTERM is forwarded; SIGINT is ignored by run, the terminal
+#     delivers it to the child). The device id goes to stderr; the child gets it in env (android:
+#     ANDROID_SERIAL). Exit code is the child's (128+N when killed by signal N, 127 when cmd cannot be run);
+#     when acquire fails, run exits with that code and cmd does not run.
+#   Agent, one short-lived shell per Bash call: acquire with an owner unique to the agent, no --pid. The same
+#     owner acquiring again is a heartbeat (same device, age reset). release at the end. Check exit 75.
+# Staleness: a lease with a pid is stale when the pid is dead or after LEASE_PID_MAX_AGE (24 h); without a
+# pid after LEASE_MAX_AGE (1 h). A stale lease is reclaimed; its device is reused when up.
+# Android: slot N boots headless and -read-only on console port 5554+2N (serial emulator-5554+2N). A foreign
+# emulator on that port makes the boot fail fast. adb and emulator are found on PATH, else under
+# $ANDROID_HOME, $ANDROID_SDK_ROOT or ~/Library/Android/sdk. Stop: adb emu kill, then SIGTERM to every
+# qemu-system or emulator process whose argv has -port <slot port> (found with ps), until ps finds none.
+# Env: LEASE_MAX or EMULATOR_LEASE_MAX (from machine RAM, resources.py), LEASE_WAIT or EMULATOR_LEASE_WAIT
+# (540 s), LEASE_POLL or EMULATOR_LEASE_POLL (2 s), LEASE_MAX_AGE or EMULATOR_LEASE_MAX_AGE (3600 s),
+# LEASE_PID_MAX_AGE (86400 s), EMULATOR_BOOT_TIMEOUT (300 s), EMULATOR_STOP_WAIT (15 s),
+# EMULATOR_LEASE_DIR (~/.cache/emulator-lease), EMULATOR_AVD.
+# Exit codes: 0 ok, 2 usage, 75 busy ("busy, run again"), 1 start or stop failed (lease kept on a failed stop).
+# Stdout carries only the device id of acquire; diagnostics go to stderr.
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import leaselib  # noqa: E402
+import resources  # noqa: E402
+
+
+def env(*names, default):
+    for name in names:
+        if os.environ.get(name):
+            return os.environ[name]
+    return default
+
+
+WAIT = float(env("LEASE_WAIT", "EMULATOR_LEASE_WAIT", default="540"))
+POLL = float(env("LEASE_POLL", "EMULATOR_LEASE_POLL", default="2"))
+MAX_AGE = float(env("LEASE_MAX_AGE", "EMULATOR_LEASE_MAX_AGE", default="3600"))
+PID_MAX_AGE = float(env("LEASE_PID_MAX_AGE", default="86400"))
+MAX = max(1, int(env("LEASE_MAX", "EMULATOR_LEASE_MAX", default="0")) or resources.default_emulator_max())
+BOOT_TIMEOUT = float(env("EMULATOR_BOOT_TIMEOUT", default="300"))
+STOP_WAIT = float(env("EMULATOR_STOP_WAIT", default="15"))
+
+EXCLUSIVE, SHARED = "exclusive", "shared"
+CORE_KEYS = {"owner", "pid", "time", "id"}
+
+
+class StartFailed(Exception):
+    """start could not bring the tool up; it cleaned up after itself (exit 1)."""
+
+
+class OutOfTime(Exception):
+    """The acquire deadline passed while starting; the tool is left starting for the next acquire (exit 75)."""
+
+
+class Resource:
+    """One leased tool. kind is EXCLUSIVE or SHARED; shared resources use slot 0 only.
+    flags maps a value flag of acquire and run to its opts key."""
+    name = ""
+    kind = EXCLUSIVE
+    noun = "device"
+    flags = {}
+
+    def __init__(self, dir):
+        self.dir = dir
+
+    def log(self, msg):
+        print(f"lease {self.name}: {msg}", file=sys.stderr, flush=True)
+
+    def default_opts(self):
+        return {}
+
+    def check(self, opts):
+        """Error text when opts cannot start the tool (exit 2), else None."""
+        return None
+
+    def is_up(self, slot):
+        """True when the slot's tool is up and ready to use."""
+        raise NotImplementedError
+
+    def start(self, slot, opts):
+        """Bring the slot up; opts holds the parsed flags and `deadline` (time.monotonic()).
+        Return extra fields stored in the lease. Raise StartFailed or OutOfTime."""
+        raise NotImplementedError
+
+    def stop(self, slot):
+        """Stop the slot's tool; True only when it is verified gone."""
+        raise NotImplementedError
+
+    def slot_id(self, slot):
+        """Id printed by acquire and status (android: the serial), or "" when there is none."""
+        return ""
+
+    def run_env(self, slot):
+        """Env added for the child of `run`."""
+        return {}
+
+
+# Android
+
+BASE_PORT = 5554
+SDK_PATHS = {"adb": "platform-tools/adb", "emulator": "emulator/emulator"}
+
+
+def slot_port(slot):
+    return BASE_PORT + 2 * slot
+
+
+def find_bin(name):
+    """Path of an SDK binary: PATH first, else the Android SDK dirs. None when not found."""
+    found = shutil.which(name)
+    if found:
+        return found
+    roots = [os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
+             os.path.expanduser("~/Library/Android/sdk")]
+    for root in filter(None, roots):
+        path = os.path.join(root, SDK_PATHS[name])
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def adb(*args, timeout=30):
+    """Stdout of adb, or "" when it fails."""
+    try:
+        return subprocess.run([find_bin("adb") or "adb", *args], capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def running_serial(slot=0):
+    """Serial of the emulator on this slot's console port, or None."""
+    want = f"emulator-{slot_port(slot)}"
+    for line in adb("devices").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[0] == want:
+            return want
+    return None
+
+
+def start_emulator(avd, port):
+    """Boot detached and headless; return the emulator pid."""
+    binary = find_bin("emulator")
+    if not binary:
+        raise FileNotFoundError("emulator binary not found on PATH, $ANDROID_HOME, $ANDROID_SDK_ROOT or ~/Library/Android/sdk")
+    os.makedirs(ANDROID.dir, exist_ok=True)
+    logf = open(os.path.join(ANDROID.dir, "emulator.log"), "ab")
+    p = subprocess.Popen(
+        [binary, "-avd", avd, "-no-window", "-no-audio", "-no-boot-anim", "-read-only", "-port", str(port)],
+        stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, start_new_session=True)
+    return p.pid
+
+
+def booted(serial):
+    return adb("-s", serial, "shell", "getprop", "sys.boot_completed").strip() == "1"
+
+
+def proc_exited(pid):
+    """True when the emulator process we spawned has exited."""
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        return done == pid
+    except ChildProcessError:
+        return not leaselib.alive(pid)
+    except OSError:
+        return False
+
+
+def stop_emulator(pid, serial=None):
+    """Ask adb to kill the emulator, then SIGTERM its whole process group (started with
+    start_new_session, so the pid is the pgid and the qemu child is in it)."""
+    if serial:
+        adb("-s", serial, "emu", "kill", timeout=10)
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except (OSError, TypeError):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (OSError, TypeError):
+            pass
+
+
+def ps_output():
+    """Raw `ps` listing, or None when ps fails."""
+    try:
+        r = subprocess.run(["ps", "-Ao", "pid=,pgid=,command="], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def emulator_procs(port):
+    """[(pid, pgid)] of the emulator processes on this console port, or None when ps fails.
+    A process counts when argv[0] is qemu-system* or emulator and argv has the tokens -port <port>."""
+    out = ps_output()
+    if out is None:
+        return None
+    found = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        argv = parts[2:]
+        name = os.path.basename(argv[0])
+        if not (name.startswith("qemu-system") or name == "emulator"):
+            continue
+        if any(argv[i] == "-port" and argv[i + 1] == str(port) for i in range(len(argv) - 1)):
+            found.append((int(parts[0]), int(parts[1])))
+    return found
+
+
+def terminate(pid, pgid):
+    """SIGTERM a matched emulator process and its process group (never our own group)."""
+    if pgid != os.getpgrp():
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except OSError:
+            pass
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+
+
+def wait_booted(budget, epid=None, slot=0):
+    """(serial, exited): serial of the booted emulator or None; exited is True when the spawned process died."""
+    deadline = time.monotonic() + budget
+    while time.monotonic() < deadline:
+        if epid is not None and proc_exited(epid):
+            return None, True
+        serial = running_serial(slot)
+        if serial:
+            adb("-s", serial, "wait-for-device", timeout=max(1, deadline - time.monotonic()))
+            if booted(serial):
+                return serial, False
+        time.sleep(min(POLL, 1))
+    return None, False
+
+
+class Android(Resource):
+    name = "android"
+    kind = EXCLUSIVE
+    noun = "emulator"
+    flags = {"--avd": "avd"}
+
+    def default_opts(self):
+        return {"avd": os.environ.get("EMULATOR_AVD")}
+
+    def check(self, opts):
+        return None if opts.get("avd") else "no AVD: pass --avd NAME or set EMULATOR_AVD"
+
+    def slot_id(self, slot):
+        return f"emulator-{slot_port(slot)}"
+
+    def run_env(self, slot):
+        return {"ANDROID_SERIAL": self.slot_id(slot)}
+
+    def is_up(self, slot):
+        serial = running_serial(slot)
+        return bool(serial) and booted(serial)
+
+    def start(self, slot, opts):
+        """Boot the AVD, or wait for an emulator already booting on the port (adopted, not spawned)."""
+        epid = None
+        if running_serial(slot) is None:
+            self.log(f"booting {opts['avd']}")
+            try:
+                epid = start_emulator(opts["avd"], slot_port(slot))
+            except OSError as e:
+                self.log(f"cannot start the emulator: {e}")
+                raise StartFailed()
+        remaining = opts["deadline"] - time.monotonic()
+        serial, exited = wait_booted(max(0.0, min(BOOT_TIMEOUT, remaining)), epid, slot)
+        if serial:
+            return {"emulator_pid": epid}
+        if not exited and remaining < BOOT_TIMEOUT:
+            # Out of acquire time, not a boot failure: leave the emulator for the next acquire.
+            self.log("acquire time ran out while booting, emulator left running")
+            raise OutOfTime()
+        if exited:
+            self.log(f"emulator exited at boot; is another emulator using console port {slot_port(slot)}?")
+        if epid is not None:
+            stop_emulator(epid, running_serial(slot))
+        raise StartFailed()
+
+    def stop(self, slot):
+        """True once ps finds no emulator process on the slot's port (bounded wait).
+        adb not listing the serial proves nothing, since adb failures read as empty output."""
+        port = slot_port(slot)
+        adb("-s", self.slot_id(slot), "emu", "kill", timeout=10)
+        deadline = time.monotonic() + STOP_WAIT
+        while True:
+            procs = emulator_procs(port)
+            if procs == []:
+                return True
+            for pid, pgid in procs or []:
+                terminate(pid, pgid)
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(min(POLL, 0.5))
+
+
+ANDROID = Android(env("EMULATOR_LEASE_DIR", default=os.path.expanduser("~/.cache/emulator-lease")))
+RESOURCES = {"android": ANDROID}
+
+
+# Common
+
+
+def stale(lease):
+    if lease.get("pid") is not None:
+        return leaselib.stale(lease, PID_MAX_AGE)
+    return leaselib.stale(lease, MAX_AGE)
+
+
+def holder(pid):
+    return {"pid": pid, "time": time.time()}
+
+
+# Exclusive kind
+
+
+def lease_path(res, slot):
+    return os.path.join(res.dir, f"lease-{slot}.json")
+
+
+def read_lease(res, slot):
+    lease = leaselib.read_json(lease_path(res, slot))
+    return lease if isinstance(lease, dict) else None
+
+
+def lease_slots(res):
+    """Every slot with a lease file, plus the slots below MAX."""
+    found = set(range(MAX))
+    try:
+        for name in os.listdir(res.dir):
+            m = re.fullmatch(r"lease-(\d+)\.json", name)
+            if m:
+                found.add(int(m.group(1)))
+    except OSError:
+        pass
+    return sorted(found)
+
+
+class ExclusiveState:
+    """Exclusive lock around lease changes. A lease.json from before slots becomes slot 0."""
+
+    def __init__(self, res):
+        self.res = res
+        self.lock = leaselib.StateLock(res.dir)
+
+    def __enter__(self):
+        self.lock.__enter__()
+        old = os.path.join(self.res.dir, "lease.json")
+        if os.path.exists(old) and not os.path.exists(lease_path(self.res, 0)):
+            os.replace(old, lease_path(self.res, 0))
+        elif os.path.exists(old):
+            os.unlink(old)
+
+    def __exit__(self, *a):
+        self.lock.__exit__(*a)
+
+
+def pick_slot(res, owner):
+    """(slot, lease) to use: the owner's live slot, else the first free or stale slot below MAX,
+    else (None, None)."""
+    for slot in lease_slots(res):
+        lease = read_lease(res, slot)
+        if lease and lease.get("owner") == owner and not stale(lease):
+            return slot, lease
+    for slot in range(MAX):
+        lease = read_lease(res, slot)
+        if not lease or stale(lease):
+            return slot, lease
+    return None, None
+
+
+def try_take(res, owner, opts, pid, deadline):
+    """(status, slot): status is 'ok', 'busy' or 'fail'. The state lock is held while starting
+    (bounded by the deadline), so other acquirers and release wait for the start."""
+    with ExclusiveState(res):
+        slot, lease = pick_slot(res, owner)
+        if slot is None:
+            return "busy", None
+        extra = {k: v for k, v in (lease or {}).items() if k not in CORE_KEYS | {"serial"}}
+        if lease and lease.get("owner") == owner and not stale(lease):
+            if res.is_up(slot):
+                lease.update(holder(pid))
+                leaselib.write_json(lease_path(res, slot), lease)
+                return "ok", slot
+            res.log(f"holder's {res.noun} is gone, starting again")
+        elif lease:
+            res.log(f"reclaiming stale lease of {lease.get('owner')}")
+        if not res.is_up(slot):
+            try:
+                extra = res.start(slot, dict(opts, deadline=deadline))
+            except OutOfTime:
+                return "busy", None
+            except StartFailed:
+                leaselib.drop_file(lease_path(res, slot))
+                return "fail", None
+        elif not lease:
+            res.log(f"adopting the running {res.slot_id(slot) or res.noun}")
+        leaselib.write_json(lease_path(res, slot),
+                            {"owner": owner, **holder(pid), "id": res.slot_id(slot), **extra})
+        return "ok", slot
+
+
+def exclusive_acquire(res, owner, opts, pid):
+    """(exit code, slot)."""
+    os.makedirs(res.dir, exist_ok=True)
+    queue = leaselib.Queue(res.dir)
+    ticket = queue.take()
+    deadline = time.monotonic() + WAIT
+    announced = False
+    try:
+        while True:
+            if queue.is_head(ticket):
+                status, slot = try_take(res, owner, opts, pid, deadline)
+                if status == "ok":
+                    return 0, slot
+                if status == "fail":
+                    res.log(f"{res.noun} failed to start")
+                    return 1, None
+            if time.monotonic() >= deadline:
+                res.log(f"{res.noun} busy, run again")
+                return 75, None
+            if not announced:
+                res.log(f"waiting for the {res.noun}")
+                announced = True
+            time.sleep(min(POLL, max(0.0, deadline - time.monotonic())))
+    finally:
+        queue.leave(ticket)
+
+
+def exclusive_release(res, owner):
+    released = failed = False
+    with ExclusiveState(res):
+        for slot in lease_slots(res):
+            lease = read_lease(res, slot)
+            if lease and lease.get("owner") == owner:
+                if not res.stop(slot):
+                    res.log(f"could not stop {res.slot_id(slot)} (not verified gone), lease of {owner} kept")
+                    failed = True
+                    continue
+                leaselib.drop_file(lease_path(res, slot))
+                released = True
+    if failed:
+        return 1
+    if not released:
+        res.log(f"{owner} holds no lease, nothing stopped")
+    return 0
+
+
+def exclusive_status(res):
+    with ExclusiveState(res):
+        slots = lease_slots(res)
+        for slot in slots:
+            lease = read_lease(res, slot)
+            prefix = f"slot {slot}: " if len(slots) > 1 else ""
+            if not lease or stale(lease):
+                print(f"{prefix}free")
+            else:
+                print(f"{prefix}{lease.get('owner')}, {res.slot_id(slot)}, "
+                      f"{int(time.time() - lease.get('time', 0))}s")
+    return 0
+
+
+# Shared kind: state {"started": bool, "holders": {owner: {pid, time}}}; started means the lease will stop
+# the tool after the last holder (it started or adopted it).
+
+
+def shared_load(res):
+    state = leaselib.read_json(os.path.join(res.dir, "lease.json"))
+    if not isinstance(state, dict) or not isinstance(state.get("holders"), dict):
+        return {"started": False, "holders": {}}
+    state["started"] = bool(state.get("started"))
+    return state
+
+
+def shared_save(res, state):
+    leaselib.write_json(os.path.join(res.dir, "lease.json"), state)
+
+
+def shared_drop_stale(res, state):
+    for owner in [o for o, h in state["holders"].items() if stale(h)]:
+        res.log(f"dropping stale holder {owner}")
+        del state["holders"][owner]
+
+
+def shared_settle(res, state):
+    """Stop the tool when no holder is left and the lease owns it. 0 ok, 1 stop failed (flag kept, retried)."""
+    if state["holders"] or not state["started"]:
+        return 0
+    if not res.stop(0):
+        res.log(f"could not stop the {res.noun}")
+        return 1
+    state["started"] = False
+    return 0
+
+
+def shared_acquire(res, owner, opts, pid):
+    with leaselib.StateLock(res.dir, WAIT):
+        state = shared_load(res)
+        shared_drop_stale(res, state)
+        if not state["holders"]:
+            if res.is_up(0):
+                state["started"] = True  # adopted: stopped after the last holder
+            else:
+                state["started"] = True  # claim before start, so a start that half worked is stopped later
+                shared_save(res, state)
+                try:
+                    res.start(0, dict(opts, deadline=time.monotonic() + WAIT))
+                except (StartFailed, OutOfTime):
+                    if not res.is_up(0):
+                        state["started"] = False
+                    shared_save(res, state)
+                    res.log(f"{res.noun} failed to start")
+                    return 1, None
+        state["holders"][owner] = holder(pid)
+        shared_save(res, state)
+    return 0, 0
+
+
+def shared_release(res, owner):
+    with leaselib.StateLock(res.dir, WAIT):
+        state = shared_load(res)
+        shared_drop_stale(res, state)
+        if state["holders"].pop(owner, None) is None:
+            res.log(f"{owner} holds no lease")
+        code = shared_settle(res, state)
+        shared_save(res, state)
+    return code
+
+
+def shared_status(res):
+    with leaselib.StateLock(res.dir, WAIT):
+        state = shared_load(res)
+        shared_drop_stale(res, state)
+        code = shared_settle(res, state)
+        shared_save(res, state)
+    print(f"started by lease: {'yes' if state['started'] else 'no'}")
+    if not state["holders"]:
+        print("no holders")
+    for owner, h in sorted(state["holders"].items()):
+        print(f"{owner}, {int(time.time() - h.get('time', 0))}s")
+    return code
+
+
+# Commands
+
+
+def acquire(res, owner, opts, pid):
+    """(exit code, slot)."""
+    if res.kind == SHARED:
+        return shared_acquire(res, owner, opts, pid)
+    return exclusive_acquire(res, owner, opts, pid)
+
+
+def release(res, owner):
+    if res.kind == SHARED:
+        return shared_release(res, owner)
+    return exclusive_release(res, owner)
+
+
+def cmd_acquire(res, owner, opts, pid):
+    code, slot = acquire(res, owner, opts, pid)
+    ident = res.slot_id(slot) if code == 0 else ""
+    if ident:
+        print(ident)
+    return code
+
+
+def cmd_run(res, name, opts, cmd):
+    owner = f"{name}-{os.getpid()}"
+    code, slot = acquire(res, owner, opts, os.getpid())
+    if code != 0:
+        return code
+    ident = res.slot_id(slot)
+    if ident:
+        res.log(ident)
+    child = None
+
+    def forward(signum, _frame):
+        if child is not None:
+            try:
+                child.send_signal(signum)
+            except OSError:
+                pass
+        else:
+            raise SystemExit(128 + signum)
+
+    def child_setup():
+        # The mask and an ignored SIGINT survive exec: give the child the defaults back.
+        signal.pthread_sigmask(signal.SIG_SETMASK, [])
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    both = {signal.SIGINT, signal.SIGTERM}
+    signal.pthread_sigmask(signal.SIG_BLOCK, both)  # a signal in the Popen window waits until child is set
+    old = {signal.SIGINT: signal.signal(signal.SIGINT, signal.SIG_IGN),
+           signal.SIGTERM: signal.signal(signal.SIGTERM, forward)}
+    try:
+        try:
+            child = subprocess.Popen(cmd, preexec_fn=child_setup, env=dict(os.environ, **res.run_env(slot)))
+        except OSError as e:
+            res.log(f"cannot run {cmd[0]}: {e}")
+            return 127
+        finally:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, both)
+        rc = child.wait()
+        return 128 - rc if rc < 0 else rc
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+        try:
+            if release(res, owner) != 0:
+                res.log(f"warning: release of {owner} failed, the {res.noun} may still be running")
+        except leaselib.Busy:
+            res.log(f"warning: release of {owner} timed out, it is dropped when this pid is gone")
+
+
+def usage(res=None):
+    flags = " ".join(f"[{f} {k.upper()}]" for f, k in (res.flags.items() if res else []))
+    flags = f" {flags}" if flags else ""
+    name = res.name if res else "|".join(RESOURCES)
+    print(f"usage: lease {name} acquire <owner>{flags} [--pid PID] | release <owner> | status"
+          f" | run <name>{flags} -- <cmd...>", file=sys.stderr)
+    return 2
+
+
+def main(argv):
+    if not argv or argv[0] not in RESOURCES:
+        return usage()
+    res = RESOURCES[argv[0]]
+    args, cmd = list(argv[1:]), None
+    if "--" in args:
+        i = args.index("--")
+        args, cmd = args[:i], args[i + 1:]
+    opts, pid = res.default_opts(), None
+    for flag in [*res.flags, "--pid"]:
+        if flag in args:
+            i = args.index(flag)
+            if i + 1 >= len(args):
+                return usage(res)
+            val = args[i + 1]
+            del args[i:i + 2]
+            if flag == "--pid":
+                try:
+                    pid = int(val)
+                except ValueError:
+                    return usage(res)
+            else:
+                opts[res.flags[flag]] = val
+    if cmd is None and args == ["status"]:
+        return exclusive_status(res) if res.kind == EXCLUSIVE else shared_status(res)
+    if cmd is None and len(args) == 2 and args[0] == "release":
+        return release(res, args[1])
+    if len(args) == 2 and args[0] in ("acquire", "run") and (cmd is None) == (args[0] == "acquire"):
+        if args[0] == "run" and (not cmd or pid is not None):
+            return usage(res)
+        problem = res.check(opts)
+        if problem:
+            res.log(problem)
+            return 2
+        if args[0] == "acquire":
+            return cmd_acquire(res, args[1], opts, pid)
+        return cmd_run(res, args[1], opts, cmd)
+    return usage(res)
+
+
+def run(argv):
+    try:
+        return main(argv)
+    except leaselib.Busy:
+        name = argv[0] if argv else ""
+        print(f"lease {name}: busy, run again", file=sys.stderr, flush=True)
+        return 75
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1:]))

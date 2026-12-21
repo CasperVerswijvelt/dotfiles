@@ -6,25 +6,28 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
 import unittest.mock
 
-TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "emulator-lease")
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "lease")
+SHIM = os.path.join(HERE, "emulator-lease")
 
 
-class EmulatorLeaseTest(unittest.TestCase):
+class AndroidLeaseTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        loader = importlib.machinery.SourceFileLoader("emulator_lease_mod", TOOL)
-        spec = importlib.util.spec_from_loader("emulator_lease_mod", loader)
+        loader = importlib.machinery.SourceFileLoader("lease_mod", TOOL)
+        spec = importlib.util.spec_from_loader("lease_mod", loader)
         self.m = importlib.util.module_from_spec(spec)
         loader.exec_module(self.m)
         emulator_procs_real = self.m.emulator_procs
         self.real_terminate = self.m.terminate
-        self.m.DIR = self.dir.name
+        self.m.ANDROID.dir = self.dir.name
         self.m.WAIT = 0.3
         self.m.POLL = 0.05
         self.m.BOOT_TIMEOUT = 2
@@ -88,7 +91,7 @@ class EmulatorLeaseTest(unittest.TestCase):
     def run_main(self, *argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = self.m.main(list(argv))
+            rc = self.m.main(["android", *argv])
         return rc, out.getvalue(), err.getvalue()
 
     def lease(self, slot=0):
@@ -166,10 +169,15 @@ class EmulatorLeaseTest(unittest.TestCase):
     def test_max_age_lease_is_reclaimed(self):
         self.up = True
         self.m.MAX_AGE = 10
-        self.put_lease("a", os.getpid(), age=100)
+        self.put_lease("a", None, age=100)
         rc, _, _ = self.run_main("acquire", "b", "--avd", "pix", "--pid", str(os.getpid()))
         self.assertEqual(rc, 0)
         self.assertEqual(self.lease()["owner"], "b")
+        # A holder with a live pid is kept past MAX_AGE, up to PID_MAX_AGE.
+        self.put_lease("a", os.getpid(), age=100)
+        self.assertEqual(self.run_main("acquire", "c", "--avd", "pix")[0], 75)
+        self.m.PID_MAX_AGE = 50
+        self.assertEqual(self.run_main("acquire", "c", "--avd", "pix")[0], 0)
 
     def test_release_by_holder_kills_and_frees(self):
         self.run_main("acquire", "a", "--avd", "pix", "--pid", str(os.getpid()))
@@ -266,6 +274,8 @@ class EmulatorLeaseTest(unittest.TestCase):
 
     def test_status(self):
         self.assertEqual(self.run_main("status")[1], "free\n")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.m.main(["status"]), 2)
         self.put_lease("a", os.getpid(), age=5)
         out = self.run_main("status")[1]
         self.assertRegex(out, r"^a, emulator-5554, \d+s\n$")
@@ -320,8 +330,8 @@ class EmulatorLeaseTest(unittest.TestCase):
         order = []
         real = self.m.try_take
 
-        def spy(owner, avd, pid, deadline):
-            r = real(owner, avd, pid, deadline)
+        def spy(res, owner, opts, pid, deadline):
+            r = real(res, owner, opts, pid, deadline)
             if r[0] == "ok":
                 order.append(owner)
             return r
@@ -331,18 +341,18 @@ class EmulatorLeaseTest(unittest.TestCase):
         threads = []
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             for i, owner in enumerate(("b", "c")):
-                t = threading.Thread(target=self.m.cmd_acquire, args=(owner, "pix", None))
+                t = threading.Thread(target=self.m.cmd_acquire, args=(self.m.ANDROID, owner, {"avd": "pix"}, None))
                 t.start()
                 threads.append(t)
                 end = time.monotonic() + 5
                 while len(os.listdir(qdir)) < i + 1 and time.monotonic() < end:
                     time.sleep(0.01)
-            self.m.main(["release", "a"])
+            self.m.main(["android", "release", "a"])
             end = time.monotonic() + 5
             while "b" not in order and time.monotonic() < end:
                 time.sleep(0.01)
             self.assertEqual(order, ["b"])
-            self.m.main(["release", "b"])
+            self.m.main(["android", "release", "b"])
             for t in threads:
                 t.join(10)
         self.assertEqual(order, ["b", "c"])
@@ -450,6 +460,169 @@ class EmulatorLeaseTest(unittest.TestCase):
         rc, out, err = self.run_main("acquire", "a", "--avd", "pix")
         self.assertEqual((rc, out), (1, ""))
         self.assertIn("console port 5554", err)
+
+
+    def test_adopts_running_device(self):
+        self.up = True
+        rc, out, _ = self.run_main("acquire", "a", "--avd", "pix")
+        self.assertEqual((rc, out), (0, "emulator-5554\n"))
+        self.assertEqual(self.boots, [])
+        self.assertEqual(self.run_main("release", "a")[0], 0)
+        self.assertFalse(self.up)
+        self.assertFalse(self.lease_file_exists())
+
+    def test_run_exclusive_releases_on_exit(self):
+        code = "import os, sys; sys.exit(7 if os.environ.get('ANDROID_SERIAL') == 'emulator-5554' else 3)"
+        rc, out, err = self.run_main("run", "t", "--avd", "pix", "--", sys.executable, "-c", code)
+        self.assertEqual((rc, out), (7, ""))
+        self.assertIn("emulator-5554", err)
+        self.assertEqual(self.boots, ["pix"])
+        self.assertFalse(self.up)
+        self.assertFalse(self.lease_file_exists())
+
+    def test_run_busy_does_not_run_the_command(self):
+        self.run_main("acquire", "a", "--avd", "pix")
+        rc, _, err = self.run_main("run", "t", "--avd", "pix", "--", sys.executable, "-c", "raise SystemExit(9)")
+        self.assertEqual(rc, 75)
+        self.assertIn("emulator busy, run again", err)
+        self.assertEqual(self.lease()["owner"], "a")
+
+
+class SharedKindTest(unittest.TestCase):
+    """The shared kind through a fake resource: many holders, stop after the last."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        loader = importlib.machinery.SourceFileLoader("lease_mod_shared", TOOL)
+        spec = importlib.util.spec_from_loader("lease_mod_shared", loader)
+        self.m = importlib.util.module_from_spec(spec)
+        loader.exec_module(self.m)
+        test = self
+        self.calls = []
+        self.running = False
+
+        class Fake(self.m.Resource):
+            name, kind, noun = "fake", self.m.SHARED, "fake"
+
+            def is_up(self, slot):
+                return test.running
+
+            def start(self, slot, opts):
+                test.calls.append("start")
+                test.running = True
+                return {}
+
+            def stop(self, slot):
+                test.calls.append("stop")
+                test.running = False
+                return True
+
+        self.res = Fake(self.dir.name)
+        self.m.RESOURCES["fake"] = self.res
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.m.main(["fake", *argv])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_shared_kind_stops_after_last_holder(self):
+        self.assertEqual(self.main("acquire", "a")[:2], (0, ""))
+        self.assertEqual(self.main("acquire", "b")[0], 0)
+        self.assertEqual(self.calls, ["start"])
+        self.main("release", "a")
+        self.assertTrue(self.running)
+        self.main("release", "b")
+        self.assertEqual(self.calls, ["start", "stop"])
+
+    def test_shared_kind_adopts_running_and_stops_after_last(self):
+        self.running = True
+        self.main("acquire", "a")
+        self.main("release", "a")
+        self.assertEqual(self.calls, ["stop"])
+
+
+FAKE_ADB = """#!/bin/sh
+# fake adb: a device is up while $FAKE_DIR/up-<serial> exists
+d="$FAKE_DIR"
+if [ "$1" = devices ]; then
+  echo "List of devices attached"
+  for f in "$d"/up-*; do [ -e "$f" ] && printf '%s\tdevice\n' "${f##*/up-}"; done
+  exit 0
+fi
+s="$2"; shift 2
+case "$*" in
+  "shell getprop sys.boot_completed") [ -e "$d/up-$s" ] && echo 1 ;;
+  get-state) [ -e "$d/up-$s" ] && echo device ;;
+  "emu kill") rm -f "$d/up-$s" ;;
+esac
+exit 0
+"""
+
+FAKE_EMULATOR = """#!/bin/sh
+# fake emulator: logs argv, marks emulator-<port> up, then idles under another name
+echo "$@" >> "$FAKE_DIR/emulator-argv"
+echo $$ >> "$FAKE_DIR/emulator-pid"
+while [ $# -gt 0 ]; do [ "$1" = -port ] && port="$2"; shift; done
+touch "$FAKE_DIR/up-emulator-$port"
+exec sleep 20
+"""
+
+
+class EmulatorShimTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.fake = os.path.join(self.tmp.name, "fake")
+        os.makedirs(self.fake)
+        for name, text in (("adb", FAKE_ADB), ("emulator", FAKE_EMULATOR)):
+            path = os.path.join(self.fake, name)
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+        self.env = dict(os.environ, PATH=self.fake + os.pathsep + os.environ["PATH"], FAKE_DIR=self.fake,
+                        EMULATOR_LEASE_DIR=os.path.join(self.tmp.name, "state"), EMULATOR_LEASE_MAX="1",
+                        EMULATOR_LEASE_WAIT="5", EMULATOR_LEASE_POLL="0.05", EMULATOR_STOP_WAIT="1")
+        self.env.pop("EMULATOR_AVD", None)
+
+    def tearDown(self):
+        try:
+            with open(os.path.join(self.fake, "emulator-pid")) as f:
+                pids = f.read().split()
+        except OSError:
+            pids = []
+        for pid in pids:
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
+        self.tmp.cleanup()
+
+    def shim(self, *argv, **env):
+        return subprocess.run([SHIM, *argv], capture_output=True, text=True, timeout=30,
+                              env=dict(self.env, **env))
+
+    def test_emulator_shim_interface(self):
+        r = self.shim("acquire", "a", "--avd", "pix")
+        self.assertEqual((r.returncode, r.stdout), (0, "emulator-5554\n"))
+        with open(os.path.join(self.fake, "emulator-argv")) as f:
+            argv = f.read().split()
+        self.assertEqual(argv[:2], ["-avd", "pix"])
+        self.assertIn("-read-only", argv)
+        self.assertEqual(argv[argv.index("-port") + 1], "5554")
+        busy = self.shim("acquire", "b", "--avd", "pix", EMULATOR_LEASE_WAIT="0.3")
+        self.assertEqual((busy.returncode, busy.stdout), (75, ""))
+        self.assertIn("emulator busy, run again", busy.stderr)
+        self.assertRegex(self.shim("status").stdout, r"^a, emulator-5554, \d+s\n$")
+        self.assertEqual(self.shim("release", "a").returncode, 0)
+        self.assertEqual(self.shim("status").stdout, "free\n")
+        run = self.shim("run", "t", "--", "sh", "-c", 'echo "$ANDROID_SERIAL"', EMULATOR_AVD="pix")
+        self.assertEqual((run.returncode, run.stdout), (0, "emulator-5554\n"))
+        self.assertIn("emulator-5554", run.stderr)
+        self.assertEqual(self.shim("status").stdout, "free\n")
+        self.assertEqual(self.shim("acquire", "a").returncode, 2)
 
 
 if __name__ == "__main__":
