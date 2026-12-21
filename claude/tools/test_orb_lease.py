@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb-lease")
+TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb-lease")  # the shim
 
 FAKE_ORB = """#!/bin/sh
 [ -e "$FAKE_ORB_DIR/fail_$1" ] && { [ -e "$FAKE_ORB_DIR/up_despite_fail" ] && echo Running > "$FAKE_ORB_DIR/state"; echo "boom" >&2; exit 1; }
@@ -27,14 +27,15 @@ class OrbLeaseTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         root = self.tmp.name
         self.fake = os.path.join(root, "fake")
-        self.state_dir = os.path.join(root, "state")
+        self.state_dir = os.path.join(root, "lease", "orb")
         os.makedirs(self.fake)
         path = os.path.join(self.fake, "orb")
         with open(path, "w") as f:
             f.write(FAKE_ORB)
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
         self.env = dict(os.environ, PATH=self.fake + os.pathsep + os.environ["PATH"],
-                        FAKE_ORB_DIR=self.fake, ORB_LEASE_DIR=self.state_dir)
+                        FAKE_ORB_DIR=self.fake, LEASE_DIR=os.path.dirname(self.state_dir),
+                        ORB_LEASE_DIR=os.path.join(root, "old"))
         self.orb_state("Stopped")
 
     def tearDown(self):
@@ -56,7 +57,7 @@ class OrbLeaseTest(unittest.TestCase):
             return 0
 
     def run_tool(self, *args, env=None):
-        return subprocess.run([sys.executable, TOOL, *args], env=dict(self.env, **(env or {})),
+        return subprocess.run([TOOL, *args], env=dict(self.env, **(env or {})),
                               capture_output=True, text=True, timeout=30)
 
     def test_two_holders_stop_only_after_last_release(self):
@@ -71,20 +72,32 @@ class OrbLeaseTest(unittest.TestCase):
         self.assertEqual(self.orb_state(), "Stopped")
         self.assertIn("started by lease: no", self.run_tool("status").stdout)
 
-    def test_never_stops_orbstack_it_did_not_start(self):
+    def test_adopts_running_orbstack_and_stops_after_last(self):
         self.orb_state("Running")
-        self.run_tool("acquire", "a")
+        r = self.run_tool("acquire", "a")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.run_tool("acquire", "b")
+        self.assertIn("started by lease: yes", self.run_tool("status").stdout)
         self.run_tool("release", "a")
-        self.assertEqual(self.calls("start"), 0)
         self.assertEqual(self.calls("stop"), 0)
-        self.assertEqual(self.orb_state(), "Running")
+        self.run_tool("release", "b")
+        self.assertEqual(self.calls("start"), 0)
+        self.assertEqual(self.calls("stop"), 1)
+        self.assertEqual(self.orb_state(), "Stopped")
 
     def test_starting_counts_as_up(self):
         self.orb_state("Starting")
         self.run_tool("acquire", "a")
         self.run_tool("release", "a")
         self.assertEqual(self.calls("start"), 0)
-        self.assertEqual(self.calls("stop"), 0)
+        self.assertEqual(self.calls("stop"), 1)
+
+    def test_unreadable_status_exits_1_and_stops_nothing(self):
+        self.orb_state("garbled")
+        r = self.run_tool("acquire", "a")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("cannot read OrbStack status", r.stderr)
+        self.assertEqual((self.calls("start"), self.calls("stop")), (0, 0))
 
     def test_stale_pid_holder_dropped_and_stop_follows(self):
         dead = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -137,10 +150,7 @@ class OrbLeaseTest(unittest.TestCase):
         open(flag, "w").close()
         self.assertEqual(self.run_tool("acquire", "a").returncode, 1)
         os.unlink(flag)
-        self.orb_state("Running")  # Casper starts it by hand
-        self.assertEqual(self.run_tool("acquire", "b").returncode, 0)
-        self.run_tool("release", "b")
-        self.assertEqual(self.orb_state(), "Running")
+        self.assertIn("started by lease: no", self.run_tool("status").stdout)
         self.assertEqual(self.calls("stop"), 0)
 
     def test_busy_lock_exits_75(self):
@@ -150,7 +160,7 @@ class OrbLeaseTest(unittest.TestCase):
             self.assertEqual(self.run_tool("status", env={"ORB_LEASE_WAIT": "0.3"}).returncode, 75)
 
     def start_run(self, *cmd, name="job"):
-        return subprocess.Popen([sys.executable, TOOL, "run", name, "--", *cmd], env=self.env,
+        return subprocess.Popen([TOOL, "run", name, "--", *cmd], env=self.env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def wait_holders(self):
@@ -207,7 +217,7 @@ class OrbLeaseTest(unittest.TestCase):
             "    if n and end is None:\n"
             "        end = time.time() + 1\n"
             f"open({count!r}, 'w').write(str(len(n)))\n")
-        p = subprocess.Popen([sys.executable, TOOL, "run", "job", "--", sys.executable, "-c", script],
+        p = subprocess.Popen([TOOL, "run", "job", "--", sys.executable, "-c", script],
                              env=self.env, start_new_session=True)
         for _ in range(200):
             if os.path.exists(ready):

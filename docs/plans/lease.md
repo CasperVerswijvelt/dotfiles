@@ -107,7 +107,7 @@ Tests:
   the old dir is honoured, not adopted by a second owner.
 Acceptance: green.
 
-### T2. OrbStack onto the core
+### T2. OrbStack onto the core [done]
 Goal: orb as the shared resource; `orb-lease` becomes a shim; adoption per decision 5.
 Files: `claude/tools/lease`, `claude/tools/orb-lease`, `claude/tools/test_orb_lease.py`.
 Tests: the orb tests run through the shim (subprocess, fake `orb`); the "never stop one we did not start"

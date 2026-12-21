@@ -4,8 +4,8 @@
 #   lease <resource> release <owner>                       drop the lease; stop the tool when it is no longer used
 #   lease <resource> status                                per slot: free, or owner, id, age
 #   lease <resource> run <name> [flags] -- <cmd...>        acquire, run cmd, release; exits with the cmd's exit code
-# Resources: android (exclusive, flag --avd NAME or env EMULATOR_AVD). `emulator-lease` is a shim for
-# `lease android`.
+# Resources: android (exclusive, flag --avd NAME or env EMULATOR_AVD), orb (shared, OrbStack, outside the
+# phone budget). `emulator-lease` and `orb-lease` are shims for `lease android` and `lease orb`.
 # Kinds:
 #   exclusive: one owner per slot, at most MAX slots. Waiters queue FIFO until the wait limit, then exit 75.
 #     One lease file per slot (lease-N.json). release stops the slot's device and drops the lease only once
@@ -35,9 +35,13 @@
 # Migration: the first command per resource takes the old dir's lock (~/.cache/emulator-lease, set by
 # EMULATOR_LEASE_DIR; orb: ~/.cache/orb-lease), moves live leases or holders into the new dir and removes the
 # old files (migrate, migrate_shared).
+# Orb: `orb status` Stopped means start it; Starting or Running means up, and with no holders it is adopted. An
+# unreadable status exits 1. The started claim is written before `orb start`; when the start fails, the claim is
+# kept only if OrbStack is up then. A failed stop keeps the claim, so the next command retries. Every orb call has
+# ORB_LEASE_TIMEOUT (35 s). `status` shows `started by lease: yes` when the lease will stop it.
 # Env: LEASE_MAX or EMULATOR_LEASE_MAX (from machine RAM, resources.py), LEASE_WAIT or EMULATOR_LEASE_WAIT or
 # ORB_LEASE_WAIT (60 s), LEASE_POLL or EMULATOR_LEASE_POLL (2 s), LEASE_MAX_AGE or EMULATOR_LEASE_MAX_AGE
-# (3600 s), LEASE_PID_MAX_AGE (86400 s), EMULATOR_BOOT_TIMEOUT (100 s), EMULATOR_STOP_WAIT (15 s),
+# (3600 s), LEASE_PID_MAX_AGE (86400 s), EMULATOR_BOOT_TIMEOUT (100 s), EMULATOR_STOP_WAIT (15 s), ORB_LEASE_TIMEOUT (35 s),
 # LEASE_DIR (~/.cache/lease), EMULATOR_AVD.
 # Exit codes: 0 ok, 2 usage, 75 busy ("busy, run again"), 1 start or stop failed (lease kept on a failed stop).
 # Stdout carries only the device id of acquire; diagnostics go to stderr.
@@ -63,9 +67,10 @@ def env(*names, default):
 
 WAIT = float(env("LEASE_WAIT", "EMULATOR_LEASE_WAIT", "ORB_LEASE_WAIT", default="60"))
 POLL = float(env("LEASE_POLL", "EMULATOR_LEASE_POLL", default="2"))
-MAX_AGE = float(env("LEASE_MAX_AGE", "EMULATOR_LEASE_MAX_AGE", default="3600"))
-PID_MAX_AGE = float(env("LEASE_PID_MAX_AGE", default="86400"))
+MAX_AGE = float(env("LEASE_MAX_AGE", "EMULATOR_LEASE_MAX_AGE", "ORB_LEASE_MAX_AGE", default="3600"))
+PID_MAX_AGE = float(env("LEASE_PID_MAX_AGE", "ORB_LEASE_PID_MAX_AGE", default="86400"))
 MAX = max(1, int(env("LEASE_MAX", "EMULATOR_LEASE_MAX", default="0")) or resources.default_phone_max())
+ORB_TIMEOUT = float(env("ORB_LEASE_TIMEOUT", default="35"))
 BOOT_TIMEOUT = float(env("EMULATOR_BOOT_TIMEOUT", default="100"))
 STOP_WAIT = float(env("EMULATOR_STOP_WAIT", default="15"))
 
@@ -79,6 +84,10 @@ class StartFailed(Exception):
 
 class OutOfTime(Exception):
     """The acquire deadline passed while starting; the tool is left starting for the next acquire (exit 75)."""
+
+
+class Unreadable(Exception):
+    """is_up could not read the tool's state (exit 1)."""
 
 
 class Resource:
@@ -105,7 +114,7 @@ class Resource:
         return None
 
     def is_up(self, slot):
-        """True when the slot's tool is up and ready to use."""
+        """True when the slot's tool is up and ready to use. Raise Unreadable when that cannot be read."""
         raise NotImplementedError
 
     def start(self, slot, opts):
@@ -330,13 +339,56 @@ class Android(Resource):
             time.sleep(min(POLL, 0.5))
 
 
+# OrbStack (shared)
+
+
+class Orb(Resource):
+    name = "orb"
+    kind = SHARED
+    noun = "OrbStack"
+
+    def call(self, *args):
+        """(returncode, output) of an orb call; (None, reason) when orb cannot be run."""
+        try:
+            r = subprocess.run(["orb", *args], capture_output=True, text=True, timeout=ORB_TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as e:
+            return None, str(e)
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    def is_up(self, slot):
+        """True for Starting or Running, False for Stopped; Unreadable otherwise."""
+        _, out = self.call("status")
+        word = (out.split() or [""])[0].lower()
+        if word == "stopped":
+            return False
+        if word in ("starting", "running"):
+            return True
+        self.log(f"cannot read OrbStack status: {out or 'no output'}")
+        raise Unreadable()
+
+    def start(self, slot, opts):
+        self.log("starting OrbStack")
+        code, out = self.call("start")
+        if code != 0:
+            self.log(f"orb start failed: {out}")
+            raise StartFailed()
+        return {}
+
+    def stop(self, slot):
+        code, out = self.call("stop")
+        if code != 0:
+            self.log(f"orb stop failed: {out}")
+        return code == 0
+
+
 ROOT = env("LEASE_DIR", default=os.path.expanduser("~/.cache/lease"))
 PHONE_DIR = os.path.join(ROOT, "phone")
 ANDROID = Android(os.path.join(ROOT, "android"), PHONE_DIR,
                   env("EMULATOR_LEASE_DIR", default=os.path.expanduser("~/.cache/emulator-lease")))
 # A new phone resource (ios): an EXCLUSIVE Resource built with (os.path.join(ROOT, name), PHONE_DIR, None),
 # added here. A shared one (orb): (os.path.join(ROOT, name), None, old dir) and its migration is automatic.
-RESOURCES = {"android": ANDROID}
+ORB = Orb(os.path.join(ROOT, "orb"), None, env("ORB_LEASE_DIR", default=os.path.expanduser("~/.cache/orb-lease")))
+RESOURCES = {"android": ANDROID, "orb": ORB}
 
 
 # Common
@@ -571,16 +623,21 @@ def shared_acquire(res, owner, opts, pid, deadline):
         state = shared_load(res)
         shared_drop_stale(res, state)
         if not state["holders"]:
-            if res.is_up(0):
-                state["started"] = True  # adopted: stopped after the last holder
-            else:
-                state["started"] = True  # claim before start, so a start that half worked is stopped later
+            try:
+                up = res.is_up(0)
+            except Unreadable:
+                shared_save(res, state)
+                return 1, None
+            state["started"] = True  # adopted when up, else claimed before start: stopped after the last holder
+            if not up:
                 shared_save(res, state)
                 try:
                     res.start(0, dict(opts, deadline=deadline))
                 except (StartFailed, OutOfTime):
-                    if not res.is_up(0):
-                        state["started"] = False
+                    try:
+                        state["started"] = res.is_up(0)  # a start that half worked is still stopped later
+                    except Unreadable:
+                        pass  # unknown: keep the claim
                     shared_save(res, state)
                     res.log(f"{res.noun} failed to start")
                     return 1, None
@@ -807,6 +864,8 @@ def run(argv):
         name = argv[0] if argv else ""
         print(f"lease {name}: busy, run again", file=sys.stderr, flush=True)
         return 75
+    except Unreadable:
+        return 1  # is_up logged why
 
 
 if __name__ == "__main__":
