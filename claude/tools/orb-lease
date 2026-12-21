@@ -7,9 +7,11 @@
 # Three ways to use it:
 #   Script: `run` is the preferred form, with no shebang or $$ concerns. It holds the lease as holder
 #     <name>-<own pid> with its own pid (unique per process, stable argv), runs cmd as a child, and releases
-#     in a finally, also on SIGINT and SIGTERM (the signal is forwarded to the child first). Exit code is the
+#     in a finally, also on SIGINT and SIGTERM. SIGTERM is forwarded to the child; SIGINT is ignored by run
+#     (a terminal Ctrl-C reaches the child itself, so forwarding would deliver it twice). Exit code is the
 #     child's (128+N when killed by signal N, 127 when cmd cannot be run). When acquire exits 75 or 1, run
 #     exits with that and cmd does not run. A failed release only warns on stderr.
+#     SIGKILL of run orphans the child on macOS, and the next orb-lease command may then stop OrbStack under it.
 #   Script holding the lease for its whole run, by hand: pass --pid $$. In a justfile that must be a shebang
 #     recipe (one shell for the whole run; a normal recipe line is its own shell that exits at once).
 #     The holder is dropped as soon as that pid is dead.
@@ -22,9 +24,9 @@
 # Only an OrbStack the lease started is ever stopped. `orb status` Stopped means start it and claim it;
 # Starting or Running means it is already up and is not claimed (a later holder never claims it either).
 # State: one JSON file (lease.json) in the state dir: started flag, and per holder the pid or null and the
-# time of last touch. A holder with a pid is stale only when that pid is dead (never by age, so a long
-# build under `run` is not dropped); a holder without a pid is stale when last touched more than
-# ORB_LEASE_MAX_AGE ago. Stale holders are dropped on every command; if that leaves none and the lease
+# time of last touch. A holder with a pid is stale when that pid is dead, or after ORB_LEASE_PID_MAX_AGE
+# (24 h, a long cap so a build under `run` is not dropped; it bounds a leak from pid reuse); a holder
+# without a pid is stale when last touched more than ORB_LEASE_MAX_AGE ago. Stale holders are dropped on every command; if that leaves none and the lease
 # started OrbStack, it is stopped.
 # orb is found on PATH.
 # The started claim is written before `orb start` runs. When the start fails or times out, `orb status` is read
@@ -34,7 +36,7 @@
 # Commands run under an exclusive state lock, held across the orb calls; a command that cannot get it
 # within ORB_LEASE_WAIT exits 75 ("busy, run again"). Worst case of one command: the lock wait plus at most
 # three orb calls (status, start, status), 60 + 3 * 35 = 165 s, inside the ~3 minute agent window.
-# Env: ORB_LEASE_DIR (~/.cache/orb-lease), ORB_LEASE_MAX_AGE seconds (3600), ORB_LEASE_TIMEOUT seconds (35, per orb call),
+# Env: ORB_LEASE_DIR (~/.cache/orb-lease), ORB_LEASE_MAX_AGE seconds (3600), ORB_LEASE_PID_MAX_AGE seconds (86400), ORB_LEASE_TIMEOUT seconds (35, per orb call),
 # ORB_LEASE_WAIT seconds (60, state lock wait).
 # Exit codes: 0 ok, 2 usage, 75 busy, 1 orb failed (not found, start or stop failed, unreadable status).
 import os
@@ -48,6 +50,7 @@ import leaselib  # noqa: E402
 
 DIR = os.environ.get("ORB_LEASE_DIR") or os.path.expanduser("~/.cache/orb-lease")
 MAX_AGE = float(os.environ.get("ORB_LEASE_MAX_AGE", "3600"))
+PID_MAX_AGE = float(os.environ.get("ORB_LEASE_PID_MAX_AGE", "86400"))
 TIMEOUT = float(os.environ.get("ORB_LEASE_TIMEOUT", "35"))
 WAIT = float(os.environ.get("ORB_LEASE_WAIT", "60"))
 
@@ -91,7 +94,7 @@ def orb_state():
 
 def is_stale(holder):
     if holder.get("pid") is not None:
-        return not leaselib.alive(holder["pid"])
+        return leaselib.stale(holder, PID_MAX_AGE)
     return leaselib.stale(holder, MAX_AGE)
 
 
@@ -184,13 +187,23 @@ def cmd_run(name, cmd):
         else:
             raise SystemExit(128 + signum)
 
-    old = {s: signal.signal(s, forward) for s in (signal.SIGINT, signal.SIGTERM)}
+    def child_setup():
+        # The mask and an ignored SIGINT survive exec: give the child the defaults back.
+        signal.pthread_sigmask(signal.SIG_SETMASK, [])
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    both = {signal.SIGINT, signal.SIGTERM}
+    signal.pthread_sigmask(signal.SIG_BLOCK, both)  # a signal in the Popen window waits until child is set
+    old = {signal.SIGINT: signal.signal(signal.SIGINT, signal.SIG_IGN),
+           signal.SIGTERM: signal.signal(signal.SIGTERM, forward)}
     try:
         try:
-            child = subprocess.Popen(cmd)
+            child = subprocess.Popen(cmd, preexec_fn=child_setup)
         except OSError as e:
             log(f"cannot run {cmd[0]}: {e}")
             return 127
+        finally:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, both)
         rc = child.wait()
         return 128 - rc if rc < 0 else rc
     finally:

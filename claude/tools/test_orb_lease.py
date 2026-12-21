@@ -193,6 +193,41 @@ class OrbLeaseTest(unittest.TestCase):
         self.assertEqual(r.returncode, 75)
         self.assertFalse(os.path.exists(marker))
 
+    def test_run_sigint_reaches_child_once_and_releases(self):
+        count = os.path.join(self.fake, "count")
+        ready = os.path.join(self.fake, "ready")
+        script = (
+            "import signal, time\n"
+            "n = []\n"
+            "signal.signal(signal.SIGINT, lambda *a: n.append(1))\n"
+            f"open({ready!r}, 'w').close()\n"
+            "end = None\n"
+            "while end is None or time.time() < end:\n"
+            "    time.sleep(0.05)\n"
+            "    if n and end is None:\n"
+            "        end = time.time() + 1\n"
+            f"open({count!r}, 'w').write(str(len(n)))\n")
+        p = subprocess.Popen([sys.executable, TOOL, "run", "job", "--", sys.executable, "-c", script],
+                             env=self.env, start_new_session=True)
+        for _ in range(200):
+            if os.path.exists(ready):
+                break
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(ready))
+        os.killpg(p.pid, signal.SIGINT)  # what a terminal Ctrl-C does
+        self.assertEqual(p.wait(timeout=20), 0)
+        with open(count) as f:
+            self.assertEqual(f.read(), "1")
+        self.assertEqual(self.orb_state(), "Stopped")
+        self.assertIn("no holders", self.run_tool("status").stdout)
+
+    def test_pid_holder_dropped_after_pid_max_age(self):
+        self.run_tool("acquire", "long", "--pid", str(os.getpid()))
+        time.sleep(0.2)
+        r = self.run_tool("status", env={"ORB_LEASE_PID_MAX_AGE": "0.05"})
+        self.assertIn("no holders", r.stdout)
+        self.assertEqual(self.orb_state(), "Stopped")
+
     def test_live_pid_holder_not_dropped_by_age(self):
         self.run_tool("acquire", "long", "--pid", str(os.getpid()))
         time.sleep(0.2)
