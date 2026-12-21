@@ -31,7 +31,6 @@
 # Exit codes: 0 ok, 2 usage or no AVD, 75 emulator busy within the wait limit ("emulator busy, run again"),
 # 1 boot failed, emulator binary not found, or release could not stop the emulator (lease kept). Stdout carries only the serial; diagnostics go to stderr.
 import fcntl
-import json
 import os
 import re
 import shutil
@@ -41,6 +40,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import leaselib  # noqa: E402
 import resources  # noqa: E402
 
 DIR = os.environ.get("EMULATOR_LEASE_DIR") or os.path.expanduser("~/.cache/emulator-lease")
@@ -89,39 +89,22 @@ def migrate_legacy():
 
 
 def read_lease(slot):
-    try:
-        with open(lease_path(slot)) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+    return leaselib.read_json(lease_path(slot))
 
 
 def write_lease(slot, lease):
-    tmp = lease_path(slot) + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(lease, f)
-    os.replace(tmp, lease_path(slot))
+    leaselib.write_json(lease_path(slot), lease)
 
 
 def drop_lease(slot):
-    try:
-        os.unlink(lease_path(slot))
-    except OSError:
-        pass
+    leaselib.drop_file(lease_path(slot))
 
 
-def alive(pid):
-    try:
-        os.kill(int(pid), 0)
-    except ProcessLookupError:
-        return False
-    except (OSError, TypeError, ValueError):
-        pass
-    return True
+alive = leaselib.alive
 
 
 def stale(lease):
-    return (lease.get("pid") is not None and not alive(lease["pid"])) or time.time() - lease.get("time", 0) > MAX_AGE
+    return leaselib.stale(lease, MAX_AGE)
 
 
 def find_bin(name):
@@ -313,13 +296,12 @@ class State:
     """Exclusive lock around lease changes."""
 
     def __enter__(self):
-        os.makedirs(DIR, exist_ok=True)
-        self.f = open(os.path.join(DIR, "state.lock"), "a+")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
+        self.lock = leaselib.StateLock(DIR)
+        self.lock.__enter__()
         migrate_legacy()
 
-    def __exit__(self, *_):
-        self.f.close()
+    def __exit__(self, *a):
+        self.lock.__exit__(*a)
 
 
 def pick_slot(owner):

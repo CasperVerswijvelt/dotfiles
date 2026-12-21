@@ -1,0 +1,118 @@
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb-lease")
+
+FAKE_ORB = """#!/bin/sh
+# fake orb: state in $FAKE_ORB_DIR/state, calls logged to $FAKE_ORB_DIR/calls
+echo "$1" >> "$FAKE_ORB_DIR/calls"
+case "$1" in
+  status) cat "$FAKE_ORB_DIR/state" ;;
+  start) echo Running > "$FAKE_ORB_DIR/state" ;;
+  stop) echo Stopped > "$FAKE_ORB_DIR/state" ;;
+esac
+"""
+
+
+class OrbLeaseTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = self.tmp.name
+        self.fake = os.path.join(root, "fake")
+        self.state_dir = os.path.join(root, "state")
+        os.makedirs(self.fake)
+        path = os.path.join(self.fake, "orb")
+        with open(path, "w") as f:
+            f.write(FAKE_ORB)
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        self.env = dict(os.environ, PATH=self.fake + os.pathsep + os.environ["PATH"],
+                        FAKE_ORB_DIR=self.fake, ORB_LEASE_DIR=self.state_dir)
+        self.orb_state("Stopped")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def orb_state(self, value=None):
+        p = os.path.join(self.fake, "state")
+        if value is None:
+            with open(p) as f:
+                return f.read().strip()
+        with open(p, "w") as f:
+            f.write(value + "\n")
+
+    def calls(self, verb):
+        try:
+            with open(os.path.join(self.fake, "calls")) as f:
+                return f.read().split().count(verb)
+        except OSError:
+            return 0
+
+    def run_tool(self, *args, env=None):
+        return subprocess.run([sys.executable, TOOL, *args], env=dict(self.env, **(env or {})),
+                              capture_output=True, text=True, timeout=30)
+
+    def test_two_holders_stop_only_after_last_release(self):
+        self.assertEqual(self.run_tool("acquire", "a").returncode, 0)
+        self.assertEqual(self.run_tool("acquire", "b").returncode, 0)
+        self.assertEqual(self.calls("start"), 1)
+        self.run_tool("release", "a")
+        self.assertEqual(self.calls("stop"), 0)
+        self.assertEqual(self.orb_state(), "Running")
+        self.run_tool("release", "b")
+        self.assertEqual(self.calls("stop"), 1)
+        self.assertEqual(self.orb_state(), "Stopped")
+        self.assertIn("started by lease: no", self.run_tool("status").stdout)
+
+    def test_never_stops_orbstack_it_did_not_start(self):
+        self.orb_state("Running")
+        self.run_tool("acquire", "a")
+        self.run_tool("release", "a")
+        self.assertEqual(self.calls("start"), 0)
+        self.assertEqual(self.calls("stop"), 0)
+        self.assertEqual(self.orb_state(), "Running")
+
+    def test_starting_counts_as_up(self):
+        self.orb_state("Starting")
+        self.run_tool("acquire", "a")
+        self.run_tool("release", "a")
+        self.assertEqual(self.calls("start"), 0)
+        self.assertEqual(self.calls("stop"), 0)
+
+    def test_stale_pid_holder_dropped_and_stop_follows(self):
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        self.run_tool("acquire", "ghost", "--pid", str(dead.pid))
+        self.assertEqual(self.calls("start"), 1)
+        r = self.run_tool("status")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("no holders", r.stdout)
+        self.assertEqual(self.calls("stop"), 1)
+        self.assertEqual(self.orb_state(), "Stopped")
+
+    def test_live_pid_holder_kept(self):
+        self.run_tool("acquire", "me", "--pid", str(os.getpid()))
+        self.assertIn("me,", self.run_tool("status").stdout)
+        self.assertEqual(self.calls("stop"), 0)
+
+    def test_heartbeat_resets_age_and_does_not_restart(self):
+        self.run_tool("acquire", "a")
+        self.run_tool("acquire", "a")
+        self.assertEqual(self.calls("start"), 1)
+        # A fresh heartbeat survives a 60 s limit and is dropped by a negative one.
+        r = self.run_tool("status", env={"ORB_LEASE_MAX_AGE": "60"})
+        self.assertIn("a, ", r.stdout)
+        old = self.run_tool("status", env={"ORB_LEASE_MAX_AGE": "-1"})
+        self.assertIn("no holders", old.stdout)
+        self.assertEqual(self.orb_state(), "Stopped")
+
+    def test_usage(self):
+        self.assertEqual(self.run_tool().returncode, 2)
+        self.assertEqual(self.run_tool("acquire").returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# orb-lease: share OrbStack machine-wide, a counting lease with many holders at once.
+#   orb-lease acquire <owner> [--pid PID]   register the holder; start OrbStack if it is stopped
+#   orb-lease release <owner>               drop the holder; stop OrbStack after the last one, if the lease started it
+#   orb-lease status                        holders with ages, and whether the lease started OrbStack
+# Two modes:
+#   Script holding the lease for its whole run (a justfile recipe): pass --pid $$. The holder is
+#     dropped as soon as that pid is dead.
+#   Agent, one short-lived shell per Bash call: no --pid. Start every Bash call with
+#     orb-lease acquire me || exit $?
+#     (the same owner acquiring again is a heartbeat: its age is reset), and run
+#     orb-lease release me at the end.
+# Only an OrbStack the lease started is ever stopped. `orb status` Stopped means start it and claim it;
+# Starting or Running means it is already up and is not claimed (a later holder never claims it either).
+# State: one JSON file (lease.json) in the state dir: started flag, and per holder the pid or null and the
+# time of last touch. A holder is stale when its pid is dead or it was last touched more than
+# ORB_LEASE_MAX_AGE ago. Stale holders are dropped on every command; if that leaves none and the lease
+# started OrbStack, it is stopped.
+# orb is found on PATH.
+# Env: ORB_LEASE_DIR (~/.cache/orb-lease), ORB_LEASE_MAX_AGE seconds (3600), ORB_LEASE_TIMEOUT seconds (120, per orb call).
+# Exit codes: 0 ok, 2 usage, 1 orb failed (not found, start or stop failed, unreadable status).
+# A failed stop keeps the started flag, so the next command tries again.
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import leaselib  # noqa: E402
+
+DIR = os.environ.get("ORB_LEASE_DIR") or os.path.expanduser("~/.cache/orb-lease")
+MAX_AGE = float(os.environ.get("ORB_LEASE_MAX_AGE", "3600"))
+TIMEOUT = float(os.environ.get("ORB_LEASE_TIMEOUT", "120"))
+
+
+def log(msg):
+    print(f"orb-lease: {msg}", file=sys.stderr, flush=True)
+
+
+def lease_path():
+    return os.path.join(DIR, "lease.json")
+
+
+def load():
+    state = leaselib.read_json(lease_path())
+    if not isinstance(state, dict) or not isinstance(state.get("holders"), dict):
+        return {"started": False, "holders": {}}
+    state["started"] = bool(state.get("started"))
+    return state
+
+
+def orb(*args):
+    """(returncode, output) of an orb call; (None, reason) when orb cannot be run."""
+    try:
+        r = subprocess.run(["orb", *args], capture_output=True, text=True, timeout=TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, str(e)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def orb_state():
+    """'stopped', 'up' (Starting or Running) or None when the status cannot be read."""
+    _, out = orb("status")
+    word = (out.split() or [""])[0].lower()
+    if word == "stopped":
+        return "stopped"
+    if word in ("starting", "running"):
+        return "up"
+    log(f"cannot read OrbStack status: {out or 'no output'}")
+    return None
+
+
+def drop_stale(state):
+    for owner in [o for o, h in state["holders"].items() if leaselib.stale(h, MAX_AGE)]:
+        log(f"dropping stale holder {owner}")
+        del state["holders"][owner]
+
+
+def settle(state):
+    """Stop OrbStack when no holder is left and the lease started it. 0 ok, 1 stop failed."""
+    if state["holders"] or not state["started"]:
+        return 0
+    code, out = orb("stop")
+    if code != 0:
+        log(f"orb stop failed: {out}")
+        return 1
+    state["started"] = False
+    return 0
+
+
+def save(state):
+    leaselib.write_json(lease_path(), state)
+
+
+def cmd_acquire(owner, pid):
+    with leaselib.StateLock(DIR):
+        state = load()
+        drop_stale(state)
+        if owner not in state["holders"] and not state["holders"]:
+            # First holder: claim OrbStack only when we start it from Stopped.
+            current = orb_state()
+            if current is None:
+                save(state)
+                return 1
+            if current == "stopped":
+                log("starting OrbStack")
+                code, out = orb("start")
+                if code != 0:
+                    log(f"orb start failed: {out}")
+                    save(state)
+                    return 1
+                state["started"] = True
+        state["holders"][owner] = {"pid": pid, "time": time.time()}
+        save(state)
+    return 0
+
+
+def cmd_release(owner):
+    with leaselib.StateLock(DIR):
+        state = load()
+        drop_stale(state)
+        if state["holders"].pop(owner, None) is None:
+            log(f"{owner} holds no lease")
+        code = settle(state)
+        save(state)
+    return code
+
+
+def cmd_status():
+    with leaselib.StateLock(DIR):
+        state = load()
+        drop_stale(state)
+        code = settle(state)
+        save(state)
+    print(f"started by lease: {'yes' if state['started'] else 'no'}")
+    if not state["holders"]:
+        print("no holders")
+    for owner, h in sorted(state["holders"].items()):
+        print(f"{owner}, {int(time.time() - h.get('time', 0))}s")
+    return code
+
+
+def main(argv):
+    usage = "usage: orb-lease acquire <owner> [--pid PID] | release <owner> | status"
+    args = list(argv)
+    pid = None
+    if "--pid" in args:
+        i = args.index("--pid")
+        try:
+            pid = int(args[i + 1])
+        except (IndexError, ValueError):
+            print(usage, file=sys.stderr)
+            return 2
+        del args[i:i + 2]
+    if args == ["status"] and pid is None:
+        return cmd_status()
+    if len(args) == 2 and args[0] == "release" and pid is None:
+        return cmd_release(args[1])
+    if len(args) == 2 and args[0] == "acquire":
+        return cmd_acquire(args[1], pid)
+    print(usage, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
