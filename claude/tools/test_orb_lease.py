@@ -1,9 +1,11 @@
 import fcntl
 import os
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb-lease")
@@ -146,6 +148,57 @@ class OrbLeaseTest(unittest.TestCase):
         with open(os.path.join(self.state_dir, "state.lock"), "a+") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
             self.assertEqual(self.run_tool("status", env={"ORB_LEASE_WAIT": "0.3"}).returncode, 75)
+
+    def start_run(self, *cmd, name="job"):
+        return subprocess.Popen([sys.executable, TOOL, "run", name, "--", *cmd], env=self.env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def wait_holders(self):
+        for _ in range(100):
+            if "no holders" not in self.run_tool("status").stdout:
+                return
+            time.sleep(0.05)
+        self.fail("holder did not appear")
+
+    def test_run_same_name_first_finishing_keeps_orbstack_up(self):
+        long = self.start_run("sleep", "3")
+        self.wait_holders()
+        self.assertEqual(self.start_run("true").wait(timeout=20), 0)
+        self.assertEqual(self.calls("stop"), 0)
+        self.assertEqual(self.orb_state(), "Running")
+        long.terminate()
+        long.wait(timeout=20)
+        self.assertEqual(self.calls("stop"), 1)
+        self.assertEqual(self.orb_state(), "Stopped")
+
+    def test_run_passes_exit_code_and_releases(self):
+        self.assertEqual(self.start_run("sh", "-c", "exit 7").wait(timeout=20), 7)
+        self.assertEqual(self.orb_state(), "Stopped")
+        self.assertIn("no holders", self.run_tool("status").stdout)
+
+    def test_run_sigterm_forwards_and_releases(self):
+        p = self.start_run("sleep", "30")
+        self.wait_holders()
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.wait(timeout=20), 128 + signal.SIGTERM)
+        self.assertEqual(self.orb_state(), "Stopped")
+        self.assertIn("no holders", self.run_tool("status").stdout)
+
+    def test_run_busy_exits_75_without_running_cmd(self):
+        marker = os.path.join(self.fake, "ran")
+        os.makedirs(self.state_dir)
+        with open(os.path.join(self.state_dir, "state.lock"), "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            r = self.run_tool("run", "job", "--", "touch", marker, env={"ORB_LEASE_WAIT": "0.3"})
+        self.assertEqual(r.returncode, 75)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_live_pid_holder_not_dropped_by_age(self):
+        self.run_tool("acquire", "long", "--pid", str(os.getpid()))
+        time.sleep(0.2)
+        r = self.run_tool("status", env={"ORB_LEASE_MAX_AGE": "0.05"})
+        self.assertIn("long,", r.stdout)
+        self.assertEqual(self.calls("stop"), 0)
 
     def test_usage(self):
         self.assertEqual(self.run_tool().returncode, 2)

@@ -166,7 +166,7 @@ Web build or goldens first. The emulator only for what web cannot show (blur, in
 metrics, native behaviour), only inside an agent, only through
 `~/dotfiles/claude/tools/emulator-lease` (acquire prints the serial; exit 75 = busy), always
 `-d <serial>`, released when done. Never boot an emulator any other way.
-OrbStack only through `~/dotfiles/claude/tools/orb-lease`, with an owner unique to the agent (worktree or
+OrbStack only through `~/dotfiles/claude/tools/orb-lease` (scripts: `orb-lease run <name> -- <cmd>`), with an owner unique to the agent (worktree or
 task name, never a shared word), released when done.
 
 Hardware and live-device work runs in an agent, never hands-on in the feature session. The
