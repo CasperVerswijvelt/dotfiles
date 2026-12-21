@@ -27,10 +27,18 @@
 # emulator on that port makes the boot fail fast. adb and emulator are found on PATH, else under
 # $ANDROID_HOME, $ANDROID_SDK_ROOT or ~/Library/Android/sdk. Stop: adb emu kill, then SIGTERM to every
 # qemu-system or emulator process whose argv has -port <slot port> (found with ps), until ps finds none.
-# Env: LEASE_MAX or EMULATOR_LEASE_MAX (from machine RAM, resources.py), LEASE_WAIT or EMULATOR_LEASE_WAIT
-# (540 s), LEASE_POLL or EMULATOR_LEASE_POLL (2 s), LEASE_MAX_AGE or EMULATOR_LEASE_MAX_AGE (3600 s),
-# LEASE_PID_MAX_AGE (86400 s), EMULATOR_BOOT_TIMEOUT (300 s), EMULATOR_STOP_WAIT (15 s),
-# EMULATOR_LEASE_DIR (~/.cache/emulator-lease), EMULATOR_AVD.
+# Budget: MAX counts the live leases of all exclusive (phone) resources together. They share one state lock,
+# queue and counter in ~/.cache/lease/phone/; lease files and logs live in ~/.cache/lease/<resource>/.
+# Time: one deadline per command, LEASE_WAIT (60 s), covers the lock, the queue and the boot. The boot gets the
+# time left, capped at EMULATOR_BOOT_TIMEOUT (100 s). Out of time while booting: the device is left booting,
+# exit 75, and the next acquire adopts it. Every external call (adb, ps, emulator stop) has its own time limit.
+# Migration: the first command per resource takes the old dir's lock (~/.cache/emulator-lease, set by
+# EMULATOR_LEASE_DIR; orb: ~/.cache/orb-lease), moves live leases or holders into the new dir and removes the
+# old files (migrate, migrate_shared).
+# Env: LEASE_MAX or EMULATOR_LEASE_MAX (from machine RAM, resources.py), LEASE_WAIT or EMULATOR_LEASE_WAIT or
+# ORB_LEASE_WAIT (60 s), LEASE_POLL or EMULATOR_LEASE_POLL (2 s), LEASE_MAX_AGE or EMULATOR_LEASE_MAX_AGE
+# (3600 s), LEASE_PID_MAX_AGE (86400 s), EMULATOR_BOOT_TIMEOUT (100 s), EMULATOR_STOP_WAIT (15 s),
+# LEASE_DIR (~/.cache/lease), EMULATOR_AVD.
 # Exit codes: 0 ok, 2 usage, 75 busy ("busy, run again"), 1 start or stop failed (lease kept on a failed stop).
 # Stdout carries only the device id of acquire; diagnostics go to stderr.
 import os
@@ -53,12 +61,12 @@ def env(*names, default):
     return default
 
 
-WAIT = float(env("LEASE_WAIT", "EMULATOR_LEASE_WAIT", default="540"))
+WAIT = float(env("LEASE_WAIT", "EMULATOR_LEASE_WAIT", "ORB_LEASE_WAIT", default="60"))
 POLL = float(env("LEASE_POLL", "EMULATOR_LEASE_POLL", default="2"))
 MAX_AGE = float(env("LEASE_MAX_AGE", "EMULATOR_LEASE_MAX_AGE", default="3600"))
 PID_MAX_AGE = float(env("LEASE_PID_MAX_AGE", default="86400"))
-MAX = max(1, int(env("LEASE_MAX", "EMULATOR_LEASE_MAX", default="0")) or resources.default_emulator_max())
-BOOT_TIMEOUT = float(env("EMULATOR_BOOT_TIMEOUT", default="300"))
+MAX = max(1, int(env("LEASE_MAX", "EMULATOR_LEASE_MAX", default="0")) or resources.default_phone_max())
+BOOT_TIMEOUT = float(env("EMULATOR_BOOT_TIMEOUT", default="100"))
 STOP_WAIT = float(env("EMULATOR_STOP_WAIT", default="15"))
 
 EXCLUSIVE, SHARED = "exclusive", "shared"
@@ -81,8 +89,10 @@ class Resource:
     noun = "device"
     flags = {}
 
-    def __init__(self, dir):
-        self.dir = dir
+    def __init__(self, dir, phone_dir=None, old_dir=None):
+        self.dir = dir  # lease files and logs
+        self.phone_dir = phone_dir  # exclusive kind: state.lock, queue/ and counter shared by all phone resources
+        self.old_dir = old_dir  # state dir of the tool before `lease`, migrated on first use
 
     def log(self, msg):
         print(f"lease {self.name}: {msg}", file=sys.stderr, flush=True)
@@ -320,7 +330,12 @@ class Android(Resource):
             time.sleep(min(POLL, 0.5))
 
 
-ANDROID = Android(env("EMULATOR_LEASE_DIR", default=os.path.expanduser("~/.cache/emulator-lease")))
+ROOT = env("LEASE_DIR", default=os.path.expanduser("~/.cache/lease"))
+PHONE_DIR = os.path.join(ROOT, "phone")
+ANDROID = Android(os.path.join(ROOT, "android"), PHONE_DIR,
+                  env("EMULATOR_LEASE_DIR", default=os.path.expanduser("~/.cache/emulator-lease")))
+# A new phone resource (ios): an EXCLUSIVE Resource built with (os.path.join(ROOT, name), PHONE_DIR, None),
+# added here. A shared one (orb): (os.path.join(ROOT, name), None, old dir) and its migration is automatic.
 RESOURCES = {"android": ANDROID}
 
 
@@ -335,6 +350,10 @@ def stale(lease):
 
 def holder(pid):
     return {"pid": pid, "time": time.time()}
+
+
+def left(deadline):
+    return max(0.0, deadline - time.monotonic())
 
 
 # Exclusive kind
@@ -362,12 +381,28 @@ def lease_slots(res):
     return sorted(found)
 
 
-class ExclusiveState:
-    """Exclusive lock around lease changes. A lease.json from before slots becomes slot 0."""
+def phone_resources():
+    return [r for r in RESOURCES.values() if r.kind == EXCLUSIVE]
 
-    def __init__(self, res):
+
+def live_leases():
+    """Number of live leases over every phone resource, the budget MAX counts."""
+    n = 0
+    for res in phone_resources():
+        for slot in lease_slots(res):
+            lease = read_lease(res, slot)
+            if lease and not stale(lease):
+                n += 1
+    return n
+
+
+class ExclusiveState:
+    """Lock around lease changes, shared by all phone resources; wait seconds or None for no limit (raises
+    Busy). A lease.json from before slots becomes slot 0."""
+
+    def __init__(self, res, wait=None):
         self.res = res
-        self.lock = leaselib.StateLock(res.dir)
+        self.lock = leaselib.StateLock(res.phone_dir, wait)
 
     def __enter__(self):
         self.lock.__enter__()
@@ -382,12 +417,14 @@ class ExclusiveState:
 
 
 def pick_slot(res, owner):
-    """(slot, lease) to use: the owner's live slot, else the first free or stale slot below MAX,
-    else (None, None)."""
+    """(slot, lease) to use: the owner's live slot, else the first free or stale slot below MAX while the
+    live leases of all phone resources are fewer than MAX, else (None, None)."""
     for slot in lease_slots(res):
         lease = read_lease(res, slot)
         if lease and lease.get("owner") == owner and not stale(lease):
             return slot, lease
+    if live_leases() >= MAX:
+        return None, None
     for slot in range(MAX):
         lease = read_lease(res, slot)
         if not lease or stale(lease):
@@ -398,40 +435,47 @@ def pick_slot(res, owner):
 def try_take(res, owner, opts, pid, deadline):
     """(status, slot): status is 'ok', 'busy' or 'fail'. The state lock is held while starting
     (bounded by the deadline), so other acquirers and release wait for the start."""
-    with ExclusiveState(res):
-        slot, lease = pick_slot(res, owner)
-        if slot is None:
+    try:
+        with ExclusiveState(res, left(deadline)):
+            return take_locked(res, owner, opts, pid, deadline)
+    except leaselib.Busy:
+        return "busy", None
+
+
+def take_locked(res, owner, opts, pid, deadline):
+    slot, lease = pick_slot(res, owner)
+    if slot is None:
+        return "busy", None
+    extra = {k: v for k, v in (lease or {}).items() if k not in CORE_KEYS | {"serial"}}
+    if lease and lease.get("owner") == owner and not stale(lease):
+        if res.is_up(slot):
+            lease.update(holder(pid))
+            leaselib.write_json(lease_path(res, slot), lease)
+            return "ok", slot
+        res.log(f"holder's {res.noun} is gone, starting again")
+    elif lease:
+        res.log(f"reclaiming stale lease of {lease.get('owner')}")
+    if not res.is_up(slot):
+        try:
+            extra = res.start(slot, dict(opts, deadline=deadline))
+        except OutOfTime:
             return "busy", None
-        extra = {k: v for k, v in (lease or {}).items() if k not in CORE_KEYS | {"serial"}}
-        if lease and lease.get("owner") == owner and not stale(lease):
-            if res.is_up(slot):
-                lease.update(holder(pid))
-                leaselib.write_json(lease_path(res, slot), lease)
-                return "ok", slot
-            res.log(f"holder's {res.noun} is gone, starting again")
-        elif lease:
-            res.log(f"reclaiming stale lease of {lease.get('owner')}")
-        if not res.is_up(slot):
-            try:
-                extra = res.start(slot, dict(opts, deadline=deadline))
-            except OutOfTime:
-                return "busy", None
-            except StartFailed:
-                leaselib.drop_file(lease_path(res, slot))
-                return "fail", None
-        elif not lease:
-            res.log(f"adopting the running {res.slot_id(slot) or res.noun}")
-        leaselib.write_json(lease_path(res, slot),
-                            {"owner": owner, **holder(pid), "id": res.slot_id(slot), **extra})
-        return "ok", slot
+        except StartFailed:
+            leaselib.drop_file(lease_path(res, slot))
+            return "fail", None
+    elif not lease:
+        res.log(f"adopting the running {res.slot_id(slot) or res.noun}")
+    leaselib.write_json(lease_path(res, slot),
+                        {"owner": owner, **holder(pid), "id": res.slot_id(slot), **extra})
+    return "ok", slot
 
 
-def exclusive_acquire(res, owner, opts, pid):
+def exclusive_acquire(res, owner, opts, pid, deadline):
     """(exit code, slot)."""
+    migrate(res, left(deadline))
     os.makedirs(res.dir, exist_ok=True)
-    queue = leaselib.Queue(res.dir)
+    queue = leaselib.Queue(res.phone_dir)
     ticket = queue.take()
-    deadline = time.monotonic() + WAIT
     announced = False
     try:
         while True:
@@ -455,7 +499,8 @@ def exclusive_acquire(res, owner, opts, pid):
 
 def exclusive_release(res, owner):
     released = failed = False
-    with ExclusiveState(res):
+    migrate(res)
+    with ExclusiveState(res, WAIT):
         for slot in lease_slots(res):
             lease = read_lease(res, slot)
             if lease and lease.get("owner") == owner:
@@ -473,7 +518,8 @@ def exclusive_release(res, owner):
 
 
 def exclusive_status(res):
-    with ExclusiveState(res):
+    migrate(res)
+    with ExclusiveState(res, WAIT):
         slots = lease_slots(res)
         for slot in slots:
             lease = read_lease(res, slot)
@@ -490,8 +536,8 @@ def exclusive_status(res):
 # the tool after the last holder (it started or adopted it).
 
 
-def shared_load(res):
-    state = leaselib.read_json(os.path.join(res.dir, "lease.json"))
+def shared_load(res, dir=None):
+    state = leaselib.read_json(os.path.join(dir or res.dir, "lease.json"))
     if not isinstance(state, dict) or not isinstance(state.get("holders"), dict):
         return {"started": False, "holders": {}}
     state["started"] = bool(state.get("started"))
@@ -519,8 +565,9 @@ def shared_settle(res, state):
     return 0
 
 
-def shared_acquire(res, owner, opts, pid):
-    with leaselib.StateLock(res.dir, WAIT):
+def shared_acquire(res, owner, opts, pid, deadline):
+    migrate(res, left(deadline))
+    with leaselib.StateLock(res.dir, left(deadline)):
         state = shared_load(res)
         shared_drop_stale(res, state)
         if not state["holders"]:
@@ -530,7 +577,7 @@ def shared_acquire(res, owner, opts, pid):
                 state["started"] = True  # claim before start, so a start that half worked is stopped later
                 shared_save(res, state)
                 try:
-                    res.start(0, dict(opts, deadline=time.monotonic() + WAIT))
+                    res.start(0, dict(opts, deadline=deadline))
                 except (StartFailed, OutOfTime):
                     if not res.is_up(0):
                         state["started"] = False
@@ -543,6 +590,7 @@ def shared_acquire(res, owner, opts, pid):
 
 
 def shared_release(res, owner):
+    migrate(res)
     with leaselib.StateLock(res.dir, WAIT):
         state = shared_load(res)
         shared_drop_stale(res, state)
@@ -554,6 +602,7 @@ def shared_release(res, owner):
 
 
 def shared_status(res):
+    migrate(res)
     with leaselib.StateLock(res.dir, WAIT):
         state = shared_load(res)
         shared_drop_stale(res, state)
@@ -567,14 +616,77 @@ def shared_status(res):
     return code
 
 
+# Migration from the state dir of the tool before `lease`. The first command per resource takes the old
+# dir's lock, moves the live leases or holders into the new dir and removes the old files (so the check
+# on later commands is one isdir). Stale entries are dropped. Lock order: old dir, then the new lock.
+
+
+def migrate(res, wait=None):
+    old = res.old_dir
+    if not old or not os.path.isdir(old) or os.path.realpath(old) == os.path.realpath(res.dir):
+        return
+    wait = WAIT if wait is None else wait
+    if res.kind == SHARED:
+        migrate_shared(res, wait)
+    else:
+        migrate_exclusive(res, wait)
+
+
+def remove_old_dir(old):
+    shutil.rmtree(os.path.join(old, "queue"), ignore_errors=True)
+    for name in ("counter", "state.lock", "lease.json"):
+        leaselib.drop_file(os.path.join(old, name))
+    for name in os.listdir(old):
+        if re.fullmatch(r"lease-\d+\.json(\.tmp)?", name):
+            leaselib.drop_file(os.path.join(old, name))
+    try:
+        os.rmdir(old)
+    except OSError:
+        pass  # other files stay: not ours
+
+
+def migrate_exclusive(res, wait):
+    """Live lease-N.json (and a pre-slot lease.json as slot 0) move to the new dir; an existing new lease wins."""
+    old = res.old_dir
+    with leaselib.StateLock(old, wait), ExclusiveState(res, wait):
+        os.makedirs(res.dir, exist_ok=True)
+        for name in sorted(os.listdir(old)):
+            m = re.fullmatch(r"lease(?:-(\d+))?\.json", name)
+            if not m:
+                continue
+            lease = leaselib.read_json(os.path.join(old, name))
+            dest = lease_path(res, int(m.group(1) or 0))
+            if isinstance(lease, dict) and not stale(lease) and not os.path.exists(dest):
+                leaselib.write_json(dest, lease)
+        log = os.path.join(old, "emulator.log")
+        if os.path.isfile(log) and not os.path.exists(os.path.join(res.dir, "emulator.log")):
+            os.replace(log, os.path.join(res.dir, "emulator.log"))
+        remove_old_dir(old)
+
+
+def migrate_shared(res, wait):
+    """Live holders and the started flag of the old lease.json merge into the new state (new holders win)."""
+    old = res.old_dir
+    with leaselib.StateLock(old, wait), leaselib.StateLock(res.dir, wait):
+        theirs = shared_load(res, old)
+        shared_drop_stale(res, theirs)
+        if theirs["holders"] or theirs["started"]:
+            state = shared_load(res)
+            state["holders"] = {**theirs["holders"], **state["holders"]}
+            state["started"] = state["started"] or theirs["started"]
+            shared_save(res, state)
+        remove_old_dir(old)
+
+
 # Commands
 
 
 def acquire(res, owner, opts, pid):
-    """(exit code, slot)."""
+    """(exit code, slot). One deadline for the whole command: lock, queue and boot."""
+    deadline = time.monotonic() + WAIT
     if res.kind == SHARED:
-        return shared_acquire(res, owner, opts, pid)
-    return exclusive_acquire(res, owner, opts, pid)
+        return shared_acquire(res, owner, opts, pid, deadline)
+    return exclusive_acquire(res, owner, opts, pid, deadline)
 
 
 def release(res, owner):

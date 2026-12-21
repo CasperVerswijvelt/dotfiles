@@ -2,7 +2,7 @@
 
 Branch: `docs/close-stop-sim-orb` (PR #22, held until this plan closes). Sonority PR #420 depends on it.
 Dotfiles has no Workflow contract: `~/.claude/CLAUDE.md` and `my-feature-flow` apply. Tests run directly
-(`python3 -m pytest claude/tools/test_*.py`, about 10 s); no other gate. Tasks run in order (they share
+(`python3 -m unittest discover -s claude/tools -p 'test_*.py'`, about 20 s); no other gate. Tasks run in order (they share
 `claude/tools/lease`); each commits on this branch and pushes.
 
 ## Goal
@@ -94,7 +94,7 @@ Tests:
   and stopped on release.
 Acceptance: green; gym-app's `emulator-lease` calls see the same output.
 
-### T1b. Shared phone budget, time budget, migration
+### T1b. Shared phone budget, time budget, migration [done]
 Goal: the phone dir with one lock and queue for android and ios; per-command deadline; staleness defaults;
 migration from the old dirs.
 Files: `claude/tools/lease`, `claude/tools/resources.py`, `claude/tools/test_lease.py`.

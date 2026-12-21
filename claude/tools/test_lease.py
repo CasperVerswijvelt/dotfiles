@@ -27,7 +27,12 @@ class AndroidLeaseTest(unittest.TestCase):
         loader.exec_module(self.m)
         emulator_procs_real = self.m.emulator_procs
         self.real_terminate = self.m.terminate
-        self.m.ANDROID.dir = self.dir.name
+        self.adir = os.path.join(self.dir.name, "android")
+        self.pdir = os.path.join(self.dir.name, "phone")
+        os.makedirs(self.adir)
+        self.m.ANDROID.dir = self.adir
+        self.m.ANDROID.phone_dir = self.pdir
+        self.m.ANDROID.old_dir = os.path.join(self.dir.name, "old")
         self.m.WAIT = 0.3
         self.m.POLL = 0.05
         self.m.BOOT_TIMEOUT = 2
@@ -43,6 +48,7 @@ class AndroidLeaseTest(unittest.TestCase):
         self.stopped = []
         self.m.stop_emulator = self.fake_stop
         self.m.proc_exited = lambda pid: False
+        self.booting = set()  # listed by adb devices but not booted yet
         self.terminated = []
         self.m.emulator_procs = self.fake_procs
         self.m.terminate = lambda pid, pgid: self.terminated.append((pid, pgid))
@@ -65,7 +71,7 @@ class AndroidLeaseTest(unittest.TestCase):
         self.adb_calls.append(args)
         if args == ("devices",):
             return "List of devices attached\n" + "".join(f"{s}\tdevice\n" for s in sorted(self.serials))
-        up = len(args) > 1 and args[1] in self.serials
+        up = len(args) > 1 and args[1] in self.serials and args[1] not in self.booting
         if args[-1:] == ("sys.boot_completed",):
             return "1\n" if up else ""
         if args[2:] == ("get-state",):
@@ -95,11 +101,11 @@ class AndroidLeaseTest(unittest.TestCase):
         return rc, out.getvalue(), err.getvalue()
 
     def lease(self, slot=0):
-        with open(os.path.join(self.dir.name, f"lease-{slot}.json")) as f:
+        with open(os.path.join(self.adir, f"lease-{slot}.json")) as f:
             return json.load(f)
 
     def put_lease(self, owner, pid, age=0, slot=0, name=None):
-        with open(os.path.join(self.dir.name, name or f"lease-{slot}.json"), "w") as f:
+        with open(os.path.join(self.adir, name or f"lease-{slot}.json"), "w") as f:
             json.dump({"owner": owner, "pid": pid, "emulator_pid": 1,
                        "serial": f"emulator-{5554 + 2 * slot}", "time": time.time() - age}, f)
 
@@ -254,7 +260,7 @@ class AndroidLeaseTest(unittest.TestCase):
         self.assertFalse(self.lease_file_exists())
 
     def test_find_bin_falls_back_to_sdk_dirs(self):
-        sdk = os.path.join(self.dir.name, "sdk")
+        sdk = os.path.join(self.adir, "sdk")
         os.makedirs(os.path.join(sdk, "emulator"))
         path = os.path.join(sdk, "emulator", "emulator")
         with open(path, "w") as f:
@@ -281,7 +287,7 @@ class AndroidLeaseTest(unittest.TestCase):
         self.assertRegex(out, r"^a, emulator-5554, \d+s\n$")
 
     def lease_file_exists(self, slot=0):
-        return os.path.exists(os.path.join(self.dir.name, f"lease-{slot}.json"))
+        return os.path.exists(os.path.join(self.adir, f"lease-{slot}.json"))
 
     def test_boot_timeout_kills_started_emulator_and_leaves_no_lease(self):
         self.m.BOOT_TIMEOUT = 0.3
@@ -337,7 +343,7 @@ class AndroidLeaseTest(unittest.TestCase):
             return r
 
         self.m.try_take = spy
-        qdir = os.path.join(self.dir.name, "queue")
+        qdir = os.path.join(self.pdir, "queue")
         threads = []
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             for i, owner in enumerate(("b", "c")):
@@ -358,7 +364,7 @@ class AndroidLeaseTest(unittest.TestCase):
         self.assertEqual(order, ["b", "c"])
 
     def test_status_with_malformed_lease_does_not_raise(self):
-        with open(os.path.join(self.dir.name, "lease-0.json"), "w") as f:
+        with open(os.path.join(self.adir, "lease-0.json"), "w") as f:
             json.dump({"owner": "a"}, f)
         self.assertEqual(self.run_main("status")[0], 0)
 
@@ -418,7 +424,7 @@ class AndroidLeaseTest(unittest.TestCase):
         rc, _, _ = self.run_main("acquire", "b", "--avd", "pix")
         self.assertEqual(rc, 75)
         self.assertEqual(self.lease(0)["owner"], "a")
-        self.assertFalse(os.path.exists(os.path.join(self.dir.name, "lease.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.adir, "lease.json")))
 
     def test_status_lists_every_slot(self):
         self.m.MAX = 2
@@ -431,11 +437,11 @@ class AndroidLeaseTest(unittest.TestCase):
         real = resources.sysctl
         self.addCleanup(setattr, resources, "sysctl", real)
         resources.sysctl = lambda name: {"hw.memsize": 48 * 2**30}.get(name)
-        self.assertEqual(resources.default_emulator_max(), 2)
+        self.assertEqual(resources.default_phone_max(), 2)
         resources.sysctl = lambda name: {"hw.memsize": 24 * 2**30}.get(name)
-        self.assertEqual(resources.default_emulator_max(), 1)
+        self.assertEqual(resources.default_phone_max(), 1)
         resources.sysctl = lambda name: None
-        self.assertEqual(resources.default_emulator_max(), 1)
+        self.assertEqual(resources.default_phone_max(), 1)
 
     def test_release_frees_every_slot_of_the_owner(self):
         self.m.MAX = 2
@@ -452,6 +458,142 @@ class AndroidLeaseTest(unittest.TestCase):
         self.assertRegex(self.run_main("status")[1], r"^slot 0: free\nslot 1: a, emulator-5556, \d+s\n$")
         self.run_main("release", "a")
         self.assertFalse(self.lease_file_exists(1))
+
+    def test_budget_shared_across_resources(self):
+        class Fake(self.m.Resource):
+            name, kind, noun = "fake", self.m.EXCLUSIVE, "fake"
+            up = False
+
+            def is_up(self, slot):
+                return self.up
+
+            def start(self, slot, opts):
+                self.up = True
+                return {}
+
+            def stop(self, slot):
+                self.up = False
+                return True
+
+            def slot_id(self, slot):
+                return f"fake-{slot}"
+
+        fake = Fake(os.path.join(self.dir.name, "fake"), self.pdir)
+        self.m.RESOURCES["fake"] = fake
+        self.assertEqual(self.run_main("acquire", "a", "--avd", "pix")[0], 0)
+        out, err = io.StringIO(), io.StringIO()
+        t0 = time.monotonic()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.m.main(["fake", "acquire", "b"])
+        self.assertEqual((rc, out.getvalue()), (75, ""))
+        self.assertIn("busy, run again", err.getvalue())
+        self.assertLess(time.monotonic() - t0, 2)
+        self.assertFalse(fake.up)
+        self.assertEqual(os.listdir(os.path.join(self.pdir, "queue")), [])
+        self.run_main("release", "a")
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(self.m.main(["fake", "acquire", "b"]), 0)
+        # The budget counts live leases of both: at MAX 2 one more place is left, then none.
+        self.m.MAX = 2
+        self.assertEqual(self.run_main("acquire", "c", "--avd", "pix")[0], 0)
+        self.assertEqual(self.run_main("acquire", "d", "--avd", "pix")[0], 75)
+
+    def hold_phone_lock(self, seconds):
+        with self.m.leaselib.StateLock(self.pdir):
+            time.sleep(seconds)
+
+    def test_deadline_covers_lock_queue_and_boot(self):
+        self.m.WAIT = 0.8
+        self.m.BOOT_TIMEOUT = 30
+
+        def slow_boot(avd, port):
+            self.boots.append(avd)
+            self.serials.add(f"emulator-{port}")
+            self.booting.add(f"emulator-{port}")
+            return 4242
+
+        self.m.start_emulator = slow_boot
+        holder = threading.Thread(target=self.hold_phone_lock, args=(0.3,))
+        holder.start()
+        time.sleep(0.05)
+        t0 = time.monotonic()
+        rc, out, _ = self.run_main("acquire", "a", "--avd", "pix")
+        elapsed = time.monotonic() - t0
+        holder.join()
+        self.assertEqual((rc, out), (75, ""))
+        self.assertLess(elapsed, 1.5)
+        self.assertGreater(elapsed, 0.7)
+        self.assertEqual(self.boots, ["pix"])
+        self.assertEqual(self.stopped, [])
+        self.assertFalse(self.lease_file_exists())
+        # The next acquire adopts the booting device instead of starting another.
+        timer = threading.Timer(0.2, self.booting.clear)
+        timer.start()
+        rc, out, _ = self.run_main("acquire", "a", "--avd", "pix")
+        timer.join()
+        self.assertEqual((rc, out), (0, "emulator-5554\n"))
+        self.assertEqual(self.boots, ["pix"])
+
+    def old_lease(self, name, lease):
+        old = self.m.ANDROID.old_dir
+        os.makedirs(old, exist_ok=True)
+        with open(os.path.join(old, name), "w") as f:
+            json.dump(lease, f)
+
+    def test_migrates_old_emulator_lease_dir(self):
+        self.m.MAX = 2
+        self.serials = {"emulator-5554"}
+        now = time.time()
+        self.old_lease("lease-0.json", {"owner": "a", "pid": os.getpid(), "serial": "emulator-5554", "time": now})
+        self.old_lease("lease-1.json", {"owner": "x", "pid": self.dead_pid(), "time": now})
+        old = self.m.ANDROID.old_dir
+        for name in ("state.lock", "counter", "emulator.log"):
+            open(os.path.join(old, name), "w").close()
+        os.makedirs(os.path.join(old, "queue"))
+        rc, out, _ = self.run_main("acquire", "b", "--avd", "pix")
+        self.assertEqual((rc, out), (0, "emulator-5556\n"))
+        self.assertEqual(self.lease(0)["owner"], "a")
+        self.assertEqual(self.lease(1)["owner"], "b")
+        self.assertFalse(os.path.exists(old))
+        self.assertEqual(self.run_main("release", "a")[0], 0)
+        self.assertEqual(self.serials, {"emulator-5556"})
+
+    def test_migrates_old_orb_lease_dir(self):
+        calls = []
+
+        class Orb(self.m.Resource):
+            name, kind, noun = "orbfake", self.m.SHARED, "orb"
+
+            def is_up(self, slot):
+                return True
+
+            def start(self, slot, opts):
+                calls.append("start")
+                return {}
+
+            def stop(self, slot):
+                calls.append("stop")
+                return True
+
+        old = os.path.join(self.dir.name, "orb-old")
+        os.makedirs(old)
+        now = time.time()
+        with open(os.path.join(old, "lease.json"), "w") as f:
+            json.dump({"started": True, "holders": {"a": {"pid": os.getpid(), "time": now},
+                                                    "dead": {"pid": self.dead_pid(), "time": now}}}, f)
+        open(os.path.join(old, "state.lock"), "w").close()
+        res = Orb(os.path.join(self.dir.name, "orb"), None, old)
+        self.m.RESOURCES["orbfake"] = res
+        self.m.migrate(res)
+        self.assertFalse(os.path.exists(old))
+        state = self.m.shared_load(res)
+        self.assertEqual((state["started"], sorted(state["holders"])), (True, ["a"]))
+        # The old holder is honoured: b joining and leaving does not stop it, a leaving does.
+        self.assertEqual(self.m.main(["orbfake", "acquire", "b"]), 0)
+        self.assertEqual(self.m.main(["orbfake", "release", "b"]), 0)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.m.main(["orbfake", "release", "a"]), 0)
+        self.assertEqual(calls, ["stop"])
 
     def test_foreign_emulator_on_port_fails_fast_with_message(self):
         self.m.BOOT_TIMEOUT = 30
@@ -583,7 +725,8 @@ class EmulatorShimTest(unittest.TestCase):
                 f.write(text)
             os.chmod(path, 0o755)
         self.env = dict(os.environ, PATH=self.fake + os.pathsep + os.environ["PATH"], FAKE_DIR=self.fake,
-                        EMULATOR_LEASE_DIR=os.path.join(self.tmp.name, "state"), EMULATOR_LEASE_MAX="1",
+                        LEASE_DIR=os.path.join(self.tmp.name, "state"), EMULATOR_LEASE_DIR=os.path.join(self.tmp.name, "old"),
+                        EMULATOR_LEASE_MAX="1",
                         EMULATOR_LEASE_WAIT="5", EMULATOR_LEASE_POLL="0.05", EMULATOR_STOP_WAIT="1")
         self.env.pop("EMULATOR_AVD", None)
 
