@@ -166,7 +166,7 @@ metrics, native behaviour), only inside an agent, only through
 `~/dotfiles/claude/tools/lease android` (acquire prints the serial; exit 75 = busy, run again), always
 `-d <serial>`, released when done. The iOS Simulator the same way through `lease ios` (acquire prints the
 UDID). Never boot an emulator or simulator any other way.
-OrbStack only through `~/dotfiles/claude/tools/lease orb`. Scripts use `lease <resource> run <name> -- <cmd>`.
+An OrbStack machine only through `~/dotfiles/claude/tools/lease orb` (`--machine`, default `flt`; it leases the machine, not the engine). Scripts use `lease <resource> run <name> -- <cmd>`.
 Agents acquire with an owner unique to the agent (worktree or task name, never a shared word) and release when done.
 
 Hardware and live-device work runs in an agent, never hands-on in the feature session. The

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# orb-lease: shim for `lease orb`, kept for existing callers.
+# orb-lease: shim for `lease orb`, kept for existing callers; same argv, leases the default machine flt.
 import os
 import sys
 

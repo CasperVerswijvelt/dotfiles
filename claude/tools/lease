@@ -10,13 +10,16 @@
 #   ios      exclusive. Simulator. --device NAME|UDID (default LEASE_IOS_DEVICE), --wipe erases first. Slot 0 is
 #            the named device (newest runtime), slot N a device "<name> (lease N)" made on first need and kept.
 #            acquire prints the UDID; run sets LEASE_UDID and SIMULATOR_UDID.
-#   orb      shared. OrbStack. Prints nothing.
+#   orb      shared. One OrbStack Linux machine: --machine NAME (default flt, env LEASE_ORB_MACHINE); state dir,
+#            holders and lock per machine (~/.cache/lease/orb/<machine>/). Starts it with `orb start NAME`, stops
+#            it with `orb stop NAME` after the last holder; never stops the OrbStack engine. An unknown machine
+#            exits 2. Docker-only users need no lease: OrbStack itself is small when idle. Prints nothing.
 # Kinds:
 #   exclusive: one owner per slot, at most MAX slots. Android and ios share one budget of MAX live leases
 #     (state lock, queue and counter in ~/.cache/lease/phone/; lease files and logs in ~/.cache/lease/<resource>/).
 #     Waiters queue FIFO until the wait limit, then exit 75. release stops the device and drops the lease only
 #     once the stop is verified; else it exits 1 and keeps the lease.
-#   shared: many holders, one state file. The tool is stopped after the last holder. No queue: it waits for
+#   shared: many holders, one state file (per machine for orb). The tool is stopped after the last holder. No queue: it waits for
 #     the state lock up to LEASE_WAIT, then exits 75. Outside the budget.
 # Usage forms:
 #   Script: `run <name> -- cmd` holds the lease as <name>-<own pid>, releases in a finally, also on SIGINT and
@@ -34,13 +37,13 @@
 #   at EMULATOR_BOOT_TIMEOUT. Out of time while booting: the device is left booting, exit 75, and the next
 #   acquire adopts it. Every external call (adb, ps, simctl, orb) has its own time limit.
 # Migration: the first command per resource moves live leases or holders from the old dir (android
-#   EMULATOR_LEASE_DIR, orb ORB_LEASE_DIR) into the new one and removes the old files.
+#   EMULATOR_LEASE_DIR, orb ORB_LEASE_DIR, into the flt machine dir) into the new one and removes the old files.
 # Env, each with its default (the old EMULATOR_* and ORB_* names are still read):
 #   LEASE_DIR (~/.cache/lease), LEASE_MAX or EMULATOR_LEASE_MAX (2 with RAM >= 32 GB, else 1, resources.py),
 #   LEASE_WAIT or EMULATOR_LEASE_WAIT or ORB_LEASE_WAIT (60 s), LEASE_POLL or EMULATOR_LEASE_POLL (2 s),
 #   LEASE_MAX_AGE or EMULATOR_LEASE_MAX_AGE or ORB_LEASE_MAX_AGE (3600 s), LEASE_PID_MAX_AGE or
 #   ORB_LEASE_PID_MAX_AGE (86400 s), EMULATOR_BOOT_TIMEOUT (100 s), EMULATOR_STOP_WAIT (15 s),
-#   ORB_LEASE_TIMEOUT (35 s), LEASE_SIMCTL_TIMEOUT (60 s), LEASE_IOS_DEVICE (iPhone 18 Pro), EMULATOR_AVD (none),
+#   ORB_LEASE_TIMEOUT (35 s), LEASE_ORB_MACHINE (flt), LEASE_SIMCTL_TIMEOUT (60 s), LEASE_IOS_DEVICE (iPhone 18 Pro), EMULATOR_AVD (none),
 #   EMULATOR_LEASE_DIR (~/.cache/emulator-lease), ORB_LEASE_DIR (~/.cache/orb-lease), ANDROID_HOME and
 #   ANDROID_SDK_ROOT (SDK lookup after PATH, then ~/Library/Android/sdk).
 # Exit codes: 0 ok, 1 start or stop failed (lease kept on a failed stop), 2 usage, 75 busy ("busy, run again").
@@ -112,6 +115,9 @@ class Resource:
 
     def default_opts(self):
         return {}
+
+    def select(self, opts):
+        """After the flags are parsed, before any command: aim the resource at the chosen target."""
 
     def check(self, opts):
         """Error text when opts cannot start the tool (exit 2), else None."""
@@ -352,9 +358,28 @@ class Android(Resource):
 
 
 class Orb(Resource):
+    """One OrbStack Linux machine, chosen by --machine (LEASE_ORB_MACHINE, default flt). State dir, holders and
+    lock are per machine. Only `orb start NAME` and `orb stop NAME` are used: the engine is never stopped."""
     name = "orb"
     kind = SHARED
-    noun = "OrbStack"
+    noun = "OrbStack machine"
+    flags = {"--machine": "machine"}
+    DEFAULT = "flt"
+
+    def __init__(self, dir, phone_dir=None, old_dir=None):
+        super().__init__(dir, phone_dir, old_dir)
+        self.base, self.old_base = dir, old_dir
+        self.machine = self.DEFAULT
+        self.select({"machine": self.machine})
+
+    def default_opts(self):
+        return {"machine": os.environ.get("LEASE_ORB_MACHINE") or self.DEFAULT}
+
+    def select(self, opts):
+        """Point the state dir at the machine. The pre-lease holders led the whole engine: they migrate to flt."""
+        self.machine = opts["machine"]
+        self.dir = os.path.join(self.base, self.machine)
+        self.old_dir = self.old_base if self.machine == self.DEFAULT else None
 
     def call(self, *args):
         """(returncode, output) of an orb call; (None, reason) when orb cannot be run."""
@@ -364,29 +389,51 @@ class Orb(Resource):
             return None, str(e)
         return r.returncode, (r.stdout + r.stderr).strip()
 
+    def machines(self):
+        """{name: state} from `orb list -f json`; None when the engine is not running (no machine is up then).
+        Unreadable when neither can be told."""
+        code, out = self.call("list", "-f", "json")
+        if code == 0:
+            try:
+                return {m["name"]: str(m.get("state", "")).lower() for m in json.loads(out)}
+            except (ValueError, TypeError, KeyError, AttributeError):
+                pass
+        elif code is not None and (self.call("status")[1].split() or [""])[0].lower() == "stopped":
+            return None
+        self.log(f"cannot read the OrbStack machine list: {out or 'no output'}")
+        raise Unreadable()
+
+    def check(self, opts):
+        found = self.machines()
+        if found is not None and self.machine not in found:
+            return f"no OrbStack machine named {self.machine} (see orb list)"
+        return None
+
     def is_up(self, slot):
-        """True for Starting or Running, False for Stopped; Unreadable otherwise."""
-        _, out = self.call("status")
-        word = (out.split() or [""])[0].lower()
-        if word == "stopped":
+        """True for a starting or running machine, False for a stopped one; Unreadable otherwise."""
+        found = self.machines()
+        if found is None:
             return False
-        if word in ("starting", "running"):
+        state = found.get(self.machine)
+        if state == "stopped":
+            return False
+        if state in ("starting", "running"):
             return True
-        self.log(f"cannot read OrbStack status: {out or 'no output'}")
+        self.log(f"cannot read the state of OrbStack machine {self.machine}: {state or 'not in the machine list'}")
         raise Unreadable()
 
     def start(self, slot, opts):
-        self.log("starting OrbStack")
-        code, out = self.call("start")
+        self.log(f"starting machine {self.machine}")
+        code, out = self.call("start", self.machine)
         if code != 0:
-            self.log(f"orb start failed: {out}")
+            self.log(f"orb start {self.machine} failed: {out}")
             raise StartFailed()
         return {}
 
     def stop(self, slot):
-        code, out = self.call("stop")
+        code, out = self.call("stop", self.machine)
         if code != 0:
-            self.log(f"orb stop failed: {out}")
+            self.log(f"orb stop {self.machine} failed: {out}")
         return code == 0
 
 
@@ -1044,6 +1091,7 @@ def main(argv):
         if flag in args:
             args.remove(flag)
             opts[key] = True
+    res.select(opts)
     if cmd is None and args == ["status"]:
         return exclusive_status(res) if res.kind == EXCLUSIVE else shared_status(res)
     if cmd is None and len(args) == 2 and args[0] == "release":

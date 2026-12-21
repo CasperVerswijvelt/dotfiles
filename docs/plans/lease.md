@@ -9,7 +9,7 @@ Dotfiles has no Workflow contract: `~/.claude/CLAUDE.md` and `my-feature-flow` a
 
 One machine-wide tool, `claude/tools/lease`, that starts heavy local tools when work needs them and stops
 them when the last user is done, so idle simulators and VMs stop holding memory (seen: iOS Simulator
-~14 GB idle for 2 days, OrbStack ~9 GB idle for 5 days).
+~14 GB idle for 2 days; the `flt` OrbStack machine is the big one, OrbStack itself is about 64 MB idle).
 
 ## Scope
 
@@ -37,6 +37,9 @@ Out:
    done. Replaces PR #22's "never stop an OrbStack the lease did not start". Applies to all three.
 6. When all slots are busy: FIFO queue, wait, then exit 75 ("busy, run again"). OrbStack never queues.
 7. Both usage forms stay: `run <name> -- cmd` for scripts, acquire/release with a unique owner for agents.
+8. `lease orb` leases an OrbStack machine, not the OrbStack engine. Measured: OrbStack itself is about 64 MB
+   idle; the memory is in the `flt` Linux machine. (The earlier 9 GB "VM" was a Tart CI runner, not OrbStack;
+   out of scope.)
 
 ## Defaults (from plan review; decide-yourself rules)
 
@@ -137,6 +140,18 @@ Files: `claude/tools/lease`, `claude/tools/emulator-lease`, `claude/tools/orb-le
 `claude/skills/my-feature-flow/SKILL.md`.
 Acceptance: no rule text says a tool never stops what it did not start; the plan-close line no longer
 says `xcrun simctl shutdown all` (it would stop simulators other agents hold); plain style, no dashes.
+
+### T5. Orb leases a machine [done]
+Goal: `lease orb --machine NAME` (default `flt`, env `LEASE_ORB_MACHINE`) leases one OrbStack machine per
+decision 8. State dir, holders and lock per machine (`~/.cache/lease/orb/<machine>/`); the old `orb-lease`
+holders migrate to the `flt` dir. State read from `orb list -f json`; start with `orb start NAME`, stop with
+`orb stop NAME`, never a bare `orb stop`, never the engine. Unknown machine exits 2. A running machine with
+no holders is adopted (decision 5). `orb-lease` shim keeps its argv and defaults to `flt`.
+Files: `claude/tools/lease`, `claude/tools/orb-lease`, `claude/tools/test_orb_lease.py`,
+`claude/skills/my-feature-flow/SKILL.md`.
+Tests: fake `orb` with per-machine state; `test_orb_machine_flag_and_env_default`,
+`test_orb_stops_only_its_machine`, `test_orb_unknown_machine_exits_2`.
+Acceptance: green.
 
 ## Close
 
