@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # lease: start a heavy local tool when work needs it, stop it when the last user is done.
 #   lease <resource> acquire <owner> [flags] [--pid PID]   take a lease; print the device id (if any)
-#   lease <resource> release <owner>                       drop the lease; stop the tool when no longer used
-#   lease <resource> status                                per slot: free, or owner, id, age
+#   lease <resource> release <owner> [--machine NAME]      drop the lease; stop the tool when no longer used
+#   lease <resource> status [--machine NAME]               per slot: free, or owner, id, age
 #   lease <resource> run <name> [flags] -- <cmd...>        acquire, run cmd, release; exits with cmd's code
+# Flags are per resource (below). Only --machine (orb) also goes on release and status; the others pick a
+# device on acquire and run only.
 # Resources:
 #   android  exclusive. --avd NAME or EMULATOR_AVD. Headless, -read-only, console port 5554+2N (serial
 #            emulator-5554+2N). acquire prints the serial; run sets ANDROID_SERIAL.
@@ -96,9 +98,13 @@ class Unreadable(Exception):
     """is_up could not read the tool's state (exit 1)."""
 
 
+class BadTarget(Exception):
+    """The chosen target (machine name) is invalid or does not exist (exit 2)."""
+
+
 class Resource:
     """One leased tool. kind is EXCLUSIVE or SHARED; shared resources use slot 0 only.
-    flags maps a value flag of acquire and run to its opts key, bool_flags a switch to its opts key."""
+    flags maps a value flag to its opts key (a flag that picks the target is also needed on release and status), bool_flags a switch to its opts key."""
     name = ""
     kind = EXCLUSIVE
     noun = "device"
@@ -117,7 +123,8 @@ class Resource:
         return {}
 
     def select(self, opts):
-        """After the flags are parsed, before any command: aim the resource at the chosen target."""
+        """After the flags are parsed, before any command: aim the resource at the chosen target.
+        Raise BadTarget when the target is invalid (exit 2)."""
 
     def check(self, opts):
         """Error text when opts cannot start the tool (exit 2), else None."""
@@ -377,6 +384,8 @@ class Orb(Resource):
 
     def select(self, opts):
         """Point the state dir at the machine. The pre-lease holders led the whole engine: they migrate to flt."""
+        if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", opts["machine"]):
+            raise BadTarget(f"invalid OrbStack machine name {opts['machine']!r} (letters, digits, . _ -)")
         self.machine = opts["machine"]
         self.dir = os.path.join(self.base, self.machine)
         self.old_dir = self.old_base if self.machine == self.DEFAULT else None
@@ -410,12 +419,12 @@ class Orb(Resource):
         return None
 
     def is_up(self, slot):
-        """True for a starting or running machine, False for a stopped one; Unreadable otherwise."""
+        """True for a starting or running machine, False for a stopped or stopping one; Unreadable otherwise."""
         found = self.machines()
         if found is None:
             return False
         state = found.get(self.machine)
-        if state == "stopped":
+        if state in ("stopped", "stopping"):
             return False
         if state in ("starting", "running"):
             return True
@@ -423,10 +432,27 @@ class Orb(Resource):
         raise Unreadable()
 
     def start(self, slot, opts):
+        while True:  # a machine that is stopping must read stopped before it is started
+            try:
+                found = self.machines()
+            except Unreadable:
+                break
+            if not found or found.get(self.machine) != "stopping":
+                break
+            if time.monotonic() >= opts["deadline"]:
+                self.log(f"machine {self.machine} is still stopping")
+                raise OutOfTime()
+            time.sleep(min(POLL, max(0.0, opts["deadline"] - time.monotonic())))
         self.log(f"starting machine {self.machine}")
         code, out = self.call("start", self.machine)
         if code != 0:
             self.log(f"orb start {self.machine} failed: {out}")
+            try:  # the engine may be up now: a machine missing from its list is a bad name, not a failed start
+                found = self.machines()
+            except Unreadable:
+                found = None
+            if found is not None and self.machine not in found:
+                raise BadTarget(f"no OrbStack machine named {self.machine} (see orb list)")
             raise StartFailed()
         return {}
 
@@ -879,12 +905,20 @@ def shared_acquire(res, owner, opts, pid, deadline):
                 shared_save(res, state)
                 try:
                     res.start(0, dict(opts, deadline=deadline))
-                except (StartFailed, OutOfTime):
+                except (StartFailed, OutOfTime, BadTarget) as e:
                     try:
                         state["started"] = res.is_up(0)  # a start that half worked is still stopped later
                     except Unreadable:
-                        pass  # unknown: keep the claim
+                        state["started"] = False  # unknown: never keep the claim of a failed start
+                    if isinstance(e, BadTarget):
+                        state["started"] = False
                     shared_save(res, state)
+                    if isinstance(e, BadTarget):
+                        res.log(str(e))
+                        return 2, None
+                    if isinstance(e, OutOfTime):
+                        res.log(f"{res.noun} busy, run again")
+                        return 75, None
                     res.log(f"{res.noun} failed to start")
                     return 1, None
         state["holders"][owner] = holder(pid)
@@ -894,6 +928,9 @@ def shared_acquire(res, owner, opts, pid, deadline):
 
 def shared_release(res, owner):
     migrate(res)
+    if not os.path.isdir(res.dir):  # never made: nothing to read, do not create the dir
+        res.log(f"{owner} holds no lease")
+        return 0
     with leaselib.StateLock(res.dir, WAIT):
         state = shared_load(res)
         shared_drop_stale(res, state)
@@ -906,6 +943,9 @@ def shared_release(res, owner):
 
 def shared_status(res):
     migrate(res)
+    if not os.path.isdir(res.dir):
+        print("started by lease: no\nno holders")
+        return 0
     with leaselib.StateLock(res.dir, WAIT):
         state = shared_load(res)
         shared_drop_stale(res, state)
@@ -1059,7 +1099,9 @@ def usage(res=None):
                      + [f"[{f}]" for f in (res.bool_flags if res else [])])
     flags = f" {flags}" if flags else ""
     name = res.name if res else "|".join(RESOURCES)
-    print(f"usage: lease {name} acquire <owner>{flags} [--pid PID] | release <owner> | status"
+    target = " ".join(f"[{f} {k.upper()}]" for f, k in res.flags.items()) if res and res.name == "orb" else ""
+    target = f" {target}" if target else ""
+    print(f"usage: lease {name} acquire <owner>{flags} [--pid PID] | release <owner>{target} | status{target}"
           f" | run <name>{flags} -- <cmd...>", file=sys.stderr)
     return 2
 
@@ -1091,7 +1133,11 @@ def main(argv):
         if flag in args:
             args.remove(flag)
             opts[key] = True
-    res.select(opts)
+    try:
+        res.select(opts)
+    except BadTarget as e:
+        res.log(str(e))
+        return 2
     if cmd is None and args == ["status"]:
         return exclusive_status(res) if res.kind == EXCLUSIVE else shared_status(res)
     if cmd is None and len(args) == 2 and args[0] == "release":

@@ -29,8 +29,9 @@ case "$1" in
     done
     printf ']\n' ;;
   start)
+    echo up > "$D/engine"
     [ -e "$D/m_$2" ] || { echo "machine not found" >&2; exit 1; }
-    echo up > "$D/engine"; echo running > "$D/m_$2" ;;
+    echo running > "$D/m_$2" ;;
   stop)
     [ -e "$D/m_$2" ] || { echo "machine not found" >&2; exit 1; }
     echo stopped > "$D/m_$2" ;;
@@ -315,6 +316,18 @@ class OrbLeaseTest(unittest.TestCase):
         self.assertEqual((self.engine(), self.orb_state()), ("up", "running"))
         self.run_tool("release", "a")
         self.assertEqual((self.engine(), self.orb_state()), ("up", "stopped"))
+
+    def test_orb_engine_down_typo_keeps_no_claim(self):
+        with open(os.path.join(self.fake, "engine"), "w") as f:
+            f.write("down\n")
+        r = self.run_tool("acquire", "a", "--machine", "flx")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.engine(), "up")  # the failed start brought the engine up
+        r = self.run_tool("status", "--machine", "flx")
+        self.assertEqual((r.returncode, self.calls("stop")), (0, 0))
+        self.assertIn("started by lease: no", r.stdout)
+        self.assertEqual(self.run_tool("release", "a", "--machine", "flx").returncode, 0)
+        self.assertEqual(self.calls("stop"), 0)
 
     def test_usage(self):
         self.assertEqual(self.run_tool().returncode, 2)
