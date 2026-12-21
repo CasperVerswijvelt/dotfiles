@@ -1,4 +1,4 @@
-# Machine resource probe shared by heavy-slot and emulator-lease (imported from the tools dir).
+# Machine resource probe shared by heavy-slot and lease (imported from the tools dir).
 import subprocess
 
 
@@ -47,7 +47,8 @@ def default_heavy_slots():
     return max(1, min((ram - 8) // 8, (cores + 2) // 3))
 
 
-def default_emulator_max():
-    """2 emulators at 32 GB or more, else 1 (also when the probe fails)."""
+def default_phone_max():
+    """Phone devices (emulators and simulators together) at once: 2 at 32 GB or more, else 1 (also when the
+    probe fails)."""
     ram = ram_gb()
     return 2 if ram is not None and ram >= 32 else 1

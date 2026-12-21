@@ -139,8 +139,8 @@ push. Run the full gate once first.
 landing call and the session only reports): delete the plan file (leftovers follow the leftovers rule under Git rules: fixed, filed as linked issues, or closed with a reason in the PR body), point the tracker at what is next, run the
 contract's `Cleanup` command (with none, remove the task's own worktrees and merged
 branches, with `my-worktree-cleanup`'s script). The same cleanup follows a standalone change.
-Stop only processes the feature itself started (its emulator lease, dev servers, flutter/dart
-processes). Never stop a Claude session or remote-control process: SIGTERM makes claude
+Stop what the feature itself used: release its leases (`~/dotfiles/claude/tools/lease android|ios|orb release <owner>`)
+and stop dev servers and flutter/dart processes. Never `xcrun simctl shutdown all`: it stops simulators other agents hold. Never stop a Claude session or remote-control process: SIGTERM makes claude
 archive the session on claude.ai and delete its worktree. Closing a session is Casper's call
 (archive on claude.ai; `rc prune` reaps archived ones).
 
@@ -163,8 +163,11 @@ security also gets a closing review at its own close; other plans get none.
 
 Web build or goldens first. The emulator only for what web cannot show (blur, insets, tablet
 metrics, native behaviour), only inside an agent, only through
-`~/dotfiles/claude/tools/emulator-lease` (acquire prints the serial; exit 75 = busy), always
-`-d <serial>`, released when done. Never boot an emulator any other way.
+`~/dotfiles/claude/tools/lease android` (acquire prints the serial; exit 75 = busy, run again), always
+`-d <serial>`, released when done. The iOS Simulator the same way through `lease ios` (acquire prints the
+UDID). Never boot an emulator or simulator any other way.
+An OrbStack machine only through `~/dotfiles/claude/tools/lease orb` (`--machine`, default `flt`; it leases the machine, not the engine). Scripts use `lease <resource> run <name> -- <cmd>`.
+Agents acquire with an owner unique to the agent (worktree or task name, never a shared word) and release when done.
 
 Hardware and live-device work runs in an agent, never hands-on in the feature session. The
 agent asks the session through its final report; the session relays to Casper and resumes the

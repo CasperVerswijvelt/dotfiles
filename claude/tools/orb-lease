@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+# orb-lease: shim for `lease orb`, kept for existing callers; same argv, leases the default machine flt.
+import os
+import sys
+
+lease = os.path.join(os.path.dirname(os.path.realpath(__file__)), "lease")
+os.execv(lease, [lease, "orb", *sys.argv[1:]])
