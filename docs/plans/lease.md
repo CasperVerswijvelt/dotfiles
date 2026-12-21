@@ -115,7 +115,7 @@ tests become `test_adopts_running_orbstack_and_stops_after_last`; failed start, 
 tests kept.
 Acceptance: green; Sonority's `orb-lease run <name> -- cmd` argv and exit codes unchanged.
 
-### T3. iOS Simulator
+### T3. iOS Simulator [done]
 Goal: `lease ios` as an exclusive resource on the shared budget, per the iOS defaults above.
 Files: `claude/tools/lease`, new `claude/tools/test_lease_ios.py` with a fake `xcrun`.
 Tests:

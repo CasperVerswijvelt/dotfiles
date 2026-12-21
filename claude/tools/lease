@@ -4,8 +4,8 @@
 #   lease <resource> release <owner>                       drop the lease; stop the tool when it is no longer used
 #   lease <resource> status                                per slot: free, or owner, id, age
 #   lease <resource> run <name> [flags] -- <cmd...>        acquire, run cmd, release; exits with the cmd's exit code
-# Resources: android (exclusive, flag --avd NAME or env EMULATOR_AVD), orb (shared, OrbStack, outside the
-# phone budget). `emulator-lease` and `orb-lease` are shims for `lease android` and `lease orb`.
+# Resources: android (exclusive, flag --avd NAME or env EMULATOR_AVD), ios (exclusive, Simulator, flags --device
+# NAME|UDID or env LEASE_IOS_DEVICE (iPhone 18 Pro), --wipe), orb (shared, OrbStack, outside the phone budget). `emulator-lease` and `orb-lease` are shims for `lease android` and `lease orb`.
 # Kinds:
 #   exclusive: one owner per slot, at most MAX slots. Waiters queue FIFO until the wait limit, then exit 75.
 #     One lease file per slot (lease-N.json). release stops the slot's device and drops the lease only once
@@ -45,6 +45,7 @@
 # LEASE_DIR (~/.cache/lease), EMULATOR_AVD.
 # Exit codes: 0 ok, 2 usage, 75 busy ("busy, run again"), 1 start or stop failed (lease kept on a failed stop).
 # Stdout carries only the device id of acquire; diagnostics go to stderr.
+import json
 import os
 import re
 import shutil
@@ -73,6 +74,8 @@ MAX = max(1, int(env("LEASE_MAX", "EMULATOR_LEASE_MAX", default="0")) or resourc
 ORB_TIMEOUT = float(env("ORB_LEASE_TIMEOUT", default="35"))
 BOOT_TIMEOUT = float(env("EMULATOR_BOOT_TIMEOUT", default="100"))
 STOP_WAIT = float(env("EMULATOR_STOP_WAIT", default="15"))
+SIMCTL_TIMEOUT = float(env("LEASE_SIMCTL_TIMEOUT", default="60"))
+IOS_DEVICE = env("LEASE_IOS_DEVICE", default="iPhone 18 Pro")
 
 EXCLUSIVE, SHARED = "exclusive", "shared"
 CORE_KEYS = {"owner", "pid", "time", "id"}
@@ -92,11 +95,12 @@ class Unreadable(Exception):
 
 class Resource:
     """One leased tool. kind is EXCLUSIVE or SHARED; shared resources use slot 0 only.
-    flags maps a value flag of acquire and run to its opts key."""
+    flags maps a value flag of acquire and run to its opts key, bool_flags a switch to its opts key."""
     name = ""
     kind = EXCLUSIVE
     noun = "device"
     flags = {}
+    bool_flags = {}
 
     def __init__(self, dir, phone_dir=None, old_dir=None):
         self.dir = dir  # lease files and logs
@@ -381,14 +385,178 @@ class Orb(Resource):
         return code == 0
 
 
+# iOS Simulator (exclusive): slot 0 is the device named by --device or LEASE_IOS_DEVICE (a name or a UDID),
+# slot N the device "<name> (lease N)" made from its type and runtime on first need and kept. The lease
+# stores the UDID. Only the slot's own device is adopted, started, wiped or shut down.
+
+
+def runtime_key(runtime):
+    """Sort key of a runtime id such as com.apple.CoreSimulator.SimRuntime.iOS-26-1."""
+    return tuple(int(n) for n in re.findall(r"\d+", runtime.rsplit(".", 1)[-1]))
+
+
+class Ios(Resource):
+    name = "ios"
+    kind = EXCLUSIVE
+    noun = "simulator"
+    flags = {"--device": "device"}
+    bool_flags = {"--wipe": "wipe"}
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.ids = {}  # slot -> UDID, set while acquiring
+        self.src = None  # (runtime, device) the requested name or UDID resolved to
+        self.opts = {}
+
+    def default_opts(self):
+        return {"device": IOS_DEVICE, "wipe": False}
+
+    def simctl(self, *args, timeout=None):
+        """(returncode, stdout, stderr); returncode None when xcrun cannot run or times out."""
+        try:
+            r = subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True,
+                               timeout=timeout or SIMCTL_TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as e:
+            return None, "", str(e)
+        return r.returncode, r.stdout, r.stderr
+
+    def have_xcrun(self):
+        if shutil.which("xcrun"):
+            return True
+        self.log("xcrun not found (install Xcode or the command line tools)")
+        return False
+
+    def devices(self):
+        """[(runtime, device dict)] of the available simulators, or None when they cannot be listed."""
+        code, out, err = self.simctl("list", "devices", "available", "-j")
+        try:
+            listing = json.loads(out)["devices"]
+            return [(rt, d) for rt, lst in listing.items() for d in lst]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.log(f"cannot list simulators: {err.strip() or 'bad output'}")
+            return None
+
+    def check(self, opts):
+        if not self.have_xcrun():
+            raise Unreadable()
+        devs = self.devices()
+        if devs is None:
+            raise Unreadable()
+        want = opts["device"]
+        found = [x for x in devs if x[1]["udid"] == want] or \
+            sorted((x for x in devs if x[1]["name"] == want), key=lambda x: runtime_key(x[0]))[-1:]
+        if not found:
+            return f"no available simulator named {want} (a name or UDID; see xcrun simctl list devices)"
+        self.src, self.opts = found[0], opts
+        return None
+
+    def slot_device(self, slot, devs):
+        """(runtime, device) wanted for the slot, or None when slot > 0 has no device yet."""
+        if slot == 0:
+            return self.src
+        rt, src = self.src
+        name = f"{src['name']} (lease {slot})"
+        return next(((r, d) for r, d in devs if r == rt and d["name"] == name), None)
+
+    def slot_id(self, slot):
+        return self.ids.get(slot) or (read_lease(self, slot) or {}).get("id") or ""
+
+    def run_env(self, slot):
+        return {"LEASE_UDID": self.slot_id(slot), "SIMULATOR_UDID": self.slot_id(slot)}
+
+    def is_up(self, slot):
+        devs = self.devices()
+        if devs is None:
+            raise Unreadable()
+        lease = read_lease(self, slot)
+        if lease and not stale(lease):  # the owner's own lease: its device, whatever --device says
+            held = next(((r, d) for r, d in devs if d["udid"] == lease.get("id")), None)
+            if not held or held[1]["state"] != "Booted":
+                return False
+            self.ids[slot] = held[1]["udid"]
+            if self.slot_device(slot, devs) not in (None, held):
+                self.log(f"{lease.get('owner')} holds {held[1]['udid']}, ignoring --device {self.opts['device']}; "
+                         f"release first to switch")
+            if self.opts.get("wipe"):
+                self.log("wipe ignored, the lease is already held; release first to wipe")
+            return True
+        want = self.slot_device(slot, devs)
+        if not want:
+            return False
+        self.ids[slot] = want[1]["udid"]
+        return want[1]["state"] == "Booted" and not self.opts.get("wipe")
+
+    def shutdown(self, udid):
+        """simctl shutdown, then True once the state reads Shutdown (or the device is gone) within STOP_WAIT."""
+        self.simctl("shutdown", udid)  # an already shut down device errors: the state read decides
+        deadline = time.monotonic() + STOP_WAIT
+        while True:
+            devs = self.devices()
+            if devs is not None:
+                d = next((d for _, d in devs if d["udid"] == udid), None)
+                if d is None or d["state"] == "Shutdown":
+                    return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(min(POLL, 0.5))
+
+    def start(self, slot, opts):
+        devs = self.devices()
+        if devs is None:
+            raise StartFailed()
+        want = self.slot_device(slot, devs)
+        if want:
+            device = want[1]
+        else:
+            rt, src = self.src
+            name = f"{src['name']} (lease {slot})"
+            code, out, err = self.simctl("create", name, src["deviceTypeIdentifier"], rt)
+            if code != 0 or not out.strip():
+                self.log(f"cannot create {name}: {err.strip()}")
+                raise StartFailed()
+            device = {"udid": out.strip(), "state": "Shutdown"}
+        udid, state = device["udid"], device["state"]
+        self.ids[slot] = udid
+        if opts.get("wipe"):
+            if state != "Shutdown" and not self.shutdown(udid):
+                self.log(f"cannot shut down {udid} to wipe it")
+                raise StartFailed()
+            code, _, err = self.simctl("erase", udid)
+            if code != 0:
+                self.log(f"erase of {udid} failed: {err.strip()}")
+                raise StartFailed()
+            state = "Shutdown"
+        if state == "Shutdown":
+            self.log(f"booting {udid}")
+            code, _, err = self.simctl("boot", udid)
+            if code != 0:
+                self.log(f"boot of {udid} failed: {err.strip()}")
+                raise StartFailed()
+        remaining = opts["deadline"] - time.monotonic()
+        code, _, _ = self.simctl("bootstatus", udid, timeout=max(1.0, min(BOOT_TIMEOUT, remaining)))
+        if code == 0:
+            return {}
+        if remaining < BOOT_TIMEOUT:
+            self.log("acquire time ran out while booting, simulator left booting")
+            raise OutOfTime()
+        self.log(f"{udid} did not finish booting")
+        self.shutdown(udid)
+        raise StartFailed()
+
+    def stop(self, slot):
+        udid = self.slot_id(slot)
+        return bool(udid) and self.have_xcrun() and self.shutdown(udid)
+
+
 ROOT = env("LEASE_DIR", default=os.path.expanduser("~/.cache/lease"))
 PHONE_DIR = os.path.join(ROOT, "phone")
 ANDROID = Android(os.path.join(ROOT, "android"), PHONE_DIR,
                   env("EMULATOR_LEASE_DIR", default=os.path.expanduser("~/.cache/emulator-lease")))
-# A new phone resource (ios): an EXCLUSIVE Resource built with (os.path.join(ROOT, name), PHONE_DIR, None),
-# added here. A shared one (orb): (os.path.join(ROOT, name), None, old dir) and its migration is automatic.
+IOS = Ios(os.path.join(ROOT, "ios"), PHONE_DIR, None)
+# A new phone resource: an EXCLUSIVE Resource built with (os.path.join(ROOT, name), PHONE_DIR, None), added to
+# RESOURCES. A shared one (orb): (os.path.join(ROOT, name), None, old dir) and its migration is automatic.
 ORB = Orb(os.path.join(ROOT, "orb"), None, env("ORB_LEASE_DIR", default=os.path.expanduser("~/.cache/orb-lease")))
-RESOURCES = {"android": ANDROID, "orb": ORB}
+RESOURCES = {"android": ANDROID, "ios": IOS, "orb": ORB}
 
 
 # Common
@@ -809,7 +977,8 @@ def cmd_run(res, name, opts, cmd):
 
 
 def usage(res=None):
-    flags = " ".join(f"[{f} {k.upper()}]" for f, k in (res.flags.items() if res else []))
+    flags = " ".join([f"[{f} {k.upper()}]" for f, k in (res.flags.items() if res else [])]
+                     + [f"[{f}]" for f in (res.bool_flags if res else [])])
     flags = f" {flags}" if flags else ""
     name = res.name if res else "|".join(RESOURCES)
     print(f"usage: lease {name} acquire <owner>{flags} [--pid PID] | release <owner> | status"
@@ -840,6 +1009,10 @@ def main(argv):
                     return usage(res)
             else:
                 opts[res.flags[flag]] = val
+    for flag, key in res.bool_flags.items():
+        if flag in args:
+            args.remove(flag)
+            opts[key] = True
     if cmd is None and args == ["status"]:
         return exclusive_status(res) if res.kind == EXCLUSIVE else shared_status(res)
     if cmd is None and len(args) == 2 and args[0] == "release":
