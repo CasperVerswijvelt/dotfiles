@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# emulator-lease: kept for callers; runs `lease android` with the same arguments (see lease).
+# emulator-lease: shim for `lease android`, kept for existing callers.
 import os
 import sys
 

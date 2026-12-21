@@ -130,7 +130,7 @@ Tests:
 Acceptance: green; one real smoke run by an agent (acquire, `simctl list devices booted` shows it,
 release, it is shut down), only on a device that was shut down before.
 
-### T4. Docs and rules
+### T4. Docs and rules [done]
 Goal: one header in `lease` documenting resources, kinds, usage forms, env and exit codes; shims get a
 one-line header; `my-feature-flow` Plan close and Device checks name `lease android|ios|orb` and `run`.
 Files: `claude/tools/lease`, `claude/tools/emulator-lease`, `claude/tools/orb-lease`,

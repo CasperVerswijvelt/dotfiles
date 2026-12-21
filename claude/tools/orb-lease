@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# orb-lease: kept for callers; runs `lease orb` with the same arguments (see lease).
+# orb-lease: shim for `lease orb`, kept for existing callers.
 import os
 import sys
 

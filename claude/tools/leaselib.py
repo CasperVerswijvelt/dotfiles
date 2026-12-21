@@ -1,4 +1,4 @@
-"""Shared by lease and orb-lease: state-dir lock, pid liveness, staleness, JSON lease files, FIFO queue."""
+"""Shared by lease: state-dir lock, pid liveness, staleness, JSON lease files, FIFO queue."""
 import fcntl
 import json
 import os
