@@ -4,6 +4,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from test_lease import FAKE_ADB, FAKE_EMULATOR
@@ -121,6 +122,17 @@ class IosLeaseTest(unittest.TestCase):
         run = self.lease("ios", "run", "t", "--", "sh", "-c", 'echo "$LEASE_UDID $SIMULATOR_UDID"')
         self.assertEqual((run.returncode, run.stdout), (0, "UDID-A UDID-A\n"))
         self.assertIn("UDID-A", run.stderr)
+        self.assertEqual(self.state("UDID-A"), "Shutdown")
+
+    def test_ios_reclaim_stale_lease_stops_its_device(self):
+        self.set_sims({RT + "26-1": [sim("iPhone 18 Pro", "UDID-A"), sim("iPad X", "UDID-P")]})
+        self.env["LEASE_MAX_AGE"] = "1"
+        self.assertEqual(self.lease("ios", "acquire", "a", "--device", "iPad X").stdout, "UDID-P\n")
+        time.sleep(1.5)
+        r = self.lease("ios", "acquire", "b")
+        self.assertEqual((r.returncode, r.stdout), (0, "UDID-A\n"))
+        self.assertEqual(self.state("UDID-P"), "Shutdown")
+        self.assertEqual(self.lease("ios", "release", "b").returncode, 0)
         self.assertEqual(self.state("UDID-A"), "Shutdown")
 
     def test_ios_release_not_shut_down_keeps_lease(self):
