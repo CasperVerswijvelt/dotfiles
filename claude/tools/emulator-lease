@@ -4,12 +4,13 @@
 #   emulator-lease release <owner>                           drop the lease and stop the emulator
 #   emulator-lease status                                    per slot: free, or owner, serial, age
 # Two modes:
-#   Script holding the lease for its whole run (a justfile recipe): pass --pid $$. The lease is
-#     reclaimed as soon as that pid is dead.
-#   Agent, one short-lived shell per Bash call: no --pid. Start every Bash call with
-#     serial="$(emulator-lease acquire me)" || exit $?
+#   Script holding the lease for its whole run: pass --pid $$. In a justfile that must be a shebang
+#     recipe (one shell for the whole run; a normal recipe line is its own shell that exits at once).
+#     The lease is reclaimed as soon as that pid is dead.
+#   Agent, one short-lived shell per Bash call: no --pid. Use an owner unique to the agent (worktree or task name). Start every Bash call with
+#     serial="$(emulator-lease acquire <unique-owner>)" || exit $?
 #     (the holder's acquire is a heartbeat: same serial, lease age reset), and run
-#     emulator-lease release me at the end. A busy exit 75 must be checked, never ignored.
+#     emulator-lease release <unique-owner> at the end. A busy exit 75 must be checked, never ignored.
 # Slots: at most MAX emulators at once (2 when RAM >= 32 GB, else 1; probe in claude/tools/resources.py).
 # One lease file per slot (lease-0.json, lease-1.json) in the state dir; an owner holds at most one slot.
 # Every instance boots -read-only with an explicit console port: slot N gets 5554+2N, so its serial is

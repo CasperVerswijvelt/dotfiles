@@ -1,3 +1,4 @@
+import fcntl
 import os
 import stat
 import subprocess
@@ -8,6 +9,7 @@ import unittest
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orb-lease")
 
 FAKE_ORB = """#!/bin/sh
+[ -e "$FAKE_ORB_DIR/fail_$1" ] && { echo "boom" >&2; exit 1; }
 # fake orb: state in $FAKE_ORB_DIR/state, calls logged to $FAKE_ORB_DIR/calls
 echo "$1" >> "$FAKE_ORB_DIR/calls"
 case "$1" in
@@ -108,6 +110,30 @@ class OrbLeaseTest(unittest.TestCase):
         old = self.run_tool("status", env={"ORB_LEASE_MAX_AGE": "-1"})
         self.assertIn("no holders", old.stdout)
         self.assertEqual(self.orb_state(), "Stopped")
+
+    def test_failed_stop_keeps_started_and_next_command_retries(self):
+        self.run_tool("acquire", "a")
+        flag = os.path.join(self.fake, "fail_stop")
+        open(flag, "w").close()
+        self.assertEqual(self.run_tool("release", "a").returncode, 1)
+        self.assertIn("started by lease: yes", self.run_tool("status").stdout)
+        os.unlink(flag)
+        self.assertEqual(self.run_tool("status").returncode, 0)
+        self.assertEqual(self.orb_state(), "Stopped")
+        self.assertIn("started by lease: no", self.run_tool("status").stdout)
+
+    def test_failed_start_still_claims_so_stop_follows(self):
+        open(os.path.join(self.fake, "fail_start"), "w").close()
+        self.assertEqual(self.run_tool("acquire", "a").returncode, 1)
+        self.orb_state("Running")  # it came up after the start call gave up
+        self.assertEqual(self.run_tool("status").returncode, 0)
+        self.assertEqual(self.orb_state(), "Stopped")
+
+    def test_busy_lock_exits_75(self):
+        os.makedirs(self.state_dir)
+        with open(os.path.join(self.state_dir, "state.lock"), "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self.assertEqual(self.run_tool("status", env={"ORB_LEASE_WAIT": "0.3"}).returncode, 75)
 
     def test_usage(self):
         self.assertEqual(self.run_tool().returncode, 2)

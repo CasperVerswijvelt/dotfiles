@@ -5,16 +5,34 @@ import os
 import time
 
 
-class StateLock:
-    """Exclusive flock on <dir>/state.lock; the dir is created."""
+class Busy(Exception):
+    """The state lock was not free within the wait limit."""
 
-    def __init__(self, dir):
+
+class StateLock:
+    """Exclusive flock on <dir>/state.lock; the dir is created. wait=None blocks without limit,
+    else raises Busy after wait seconds."""
+
+    def __init__(self, dir, wait=None):
         self.dir = dir
+        self.wait = wait
 
     def __enter__(self):
         os.makedirs(self.dir, exist_ok=True)
         self.f = open(os.path.join(self.dir, "state.lock"), "a+")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
+        if self.wait is None:
+            fcntl.flock(self.f, fcntl.LOCK_EX)
+            return
+        deadline = time.monotonic() + self.wait
+        while True:
+            try:
+                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except OSError:
+                if time.monotonic() >= deadline:
+                    self.f.close()
+                    raise Busy()
+                time.sleep(0.05)
 
     def __exit__(self, *_):
         self.f.close()

@@ -4,12 +4,15 @@
 #   orb-lease release <owner>               drop the holder; stop OrbStack after the last one, if the lease started it
 #   orb-lease status                        holders with ages, and whether the lease started OrbStack
 # Two modes:
-#   Script holding the lease for its whole run (a justfile recipe): pass --pid $$. The holder is
-#     dropped as soon as that pid is dead.
-#   Agent, one short-lived shell per Bash call: no --pid. Start every Bash call with
-#     orb-lease acquire me || exit $?
+#   Script holding the lease for its whole run: pass --pid $$. In a justfile that must be a shebang
+#     recipe (one shell for the whole run; a normal recipe line is its own shell that exits at once).
+#     The holder is dropped as soon as that pid is dead.
+#   Agent, one short-lived shell per Bash call: no --pid. Use an owner unique to the agent (its
+#     worktree or task name), never a shared word: holders with the same owner are one holder, so
+#     one agent's release would stop OrbStack under the other. Start every Bash call with
+#     orb-lease acquire <unique-owner> || exit $?
 #     (the same owner acquiring again is a heartbeat: its age is reset), and run
-#     orb-lease release me at the end.
+#     orb-lease release <unique-owner> at the end.
 # Only an OrbStack the lease started is ever stopped. `orb status` Stopped means start it and claim it;
 # Starting or Running means it is already up and is not claimed (a later holder never claims it either).
 # State: one JSON file (lease.json) in the state dir: started flag, and per holder the pid or null and the
@@ -17,9 +20,13 @@
 # ORB_LEASE_MAX_AGE ago. Stale holders are dropped on every command; if that leaves none and the lease
 # started OrbStack, it is stopped.
 # orb is found on PATH.
-# Env: ORB_LEASE_DIR (~/.cache/orb-lease), ORB_LEASE_MAX_AGE seconds (3600), ORB_LEASE_TIMEOUT seconds (120, per orb call).
-# Exit codes: 0 ok, 2 usage, 1 orb failed (not found, start or stop failed, unreadable status).
-# A failed stop keeps the started flag, so the next command tries again.
+# The started claim is written before `orb start` runs, so a start that fails or times out after OrbStack
+# came up still leaves the lease owning it; a failed stop keeps the flag too, so the next command retries.
+# Commands run under an exclusive state lock, held across the orb calls; a command that cannot get it
+# within ORB_LEASE_WAIT exits 75 ("busy, run again").
+# Env: ORB_LEASE_DIR (~/.cache/orb-lease), ORB_LEASE_MAX_AGE seconds (3600), ORB_LEASE_TIMEOUT seconds (120, per orb call),
+# ORB_LEASE_WAIT seconds (540, state lock wait, under the 10 min Bash cap).
+# Exit codes: 0 ok, 2 usage, 75 busy, 1 orb failed (not found, start or stop failed, unreadable status).
 import os
 import subprocess
 import sys
@@ -31,6 +38,7 @@ import leaselib  # noqa: E402
 DIR = os.environ.get("ORB_LEASE_DIR") or os.path.expanduser("~/.cache/orb-lease")
 MAX_AGE = float(os.environ.get("ORB_LEASE_MAX_AGE", "3600"))
 TIMEOUT = float(os.environ.get("ORB_LEASE_TIMEOUT", "120"))
+WAIT = float(os.environ.get("ORB_LEASE_WAIT", "540"))
 
 
 def log(msg):
@@ -93,7 +101,7 @@ def save(state):
 
 
 def cmd_acquire(owner, pid):
-    with leaselib.StateLock(DIR):
+    with leaselib.StateLock(DIR, WAIT):
         state = load()
         drop_stale(state)
         if owner not in state["holders"] and not state["holders"]:
@@ -104,19 +112,19 @@ def cmd_acquire(owner, pid):
                 return 1
             if current == "stopped":
                 log("starting OrbStack")
+                state["started"] = True
+                save(state)
                 code, out = orb("start")
                 if code != 0:
                     log(f"orb start failed: {out}")
-                    save(state)
                     return 1
-                state["started"] = True
         state["holders"][owner] = {"pid": pid, "time": time.time()}
         save(state)
     return 0
 
 
 def cmd_release(owner):
-    with leaselib.StateLock(DIR):
+    with leaselib.StateLock(DIR, WAIT):
         state = load()
         drop_stale(state)
         if state["holders"].pop(owner, None) is None:
@@ -127,7 +135,7 @@ def cmd_release(owner):
 
 
 def cmd_status():
-    with leaselib.StateLock(DIR):
+    with leaselib.StateLock(DIR, WAIT):
         state = load()
         drop_stale(state)
         code = settle(state)
@@ -162,5 +170,13 @@ def main(argv):
     return 2
 
 
+def run(argv):
+    try:
+        return main(argv)
+    except leaselib.Busy:
+        log("busy, run again")
+        return 75
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(run(sys.argv[1:]))
