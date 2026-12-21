@@ -140,7 +140,8 @@ landing call and the session only reports): delete the plan file (leftovers foll
 contract's `Cleanup` command (with none, remove the task's own worktrees and merged
 branches, with `my-worktree-cleanup`'s script). The same cleanup follows a standalone change.
 Stop only processes the feature itself started (its emulator lease, dev servers, flutter/dart
-processes). Never stop a Claude session or remote-control process: SIGTERM makes claude
+processes; an iOS Simulator it booted with `xcrun simctl shutdown all`, OrbStack it started with
+`orb stop`). Never stop a Claude session or remote-control process: SIGTERM makes claude
 archive the session on claude.ai and delete its worktree. Closing a session is Casper's call
 (archive on claude.ai; `rc prune` reaps archived ones).
 
