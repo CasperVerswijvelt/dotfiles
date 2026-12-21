@@ -143,3 +143,6 @@ says `xcrun simctl shutdown all` (it would stop simulators other agents hold); p
 Real smoke runs of android and orb (ios is in T3), a review of the whole branch per `my-review`, PR #22
 body rewritten to the final state (including the 60 s default note for gym-app `perf`), this plan file
 deleted in the last commit. Casper merges PR #22, then Sonority #420.
+
+Status: done: review A round 2, android and ios smoke, PR body, follow-up issues #23 and #24.
+Left: orb real smoke (skipped, OrbStack was in use), then delete this plan file.
