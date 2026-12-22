@@ -684,7 +684,8 @@ class AndroidLeaseTest(unittest.TestCase):
 class ToolPathTest(unittest.TestCase):
     def test_no_process_or_device_tool_is_called_by_absolute_path(self):
         """A call by absolute path would pass by the fakes on PATH and reach real processes."""
-        tool = re.compile(r"(?<![\w.~-])/(?:[\w.-]+/)*(?:ps|adb|emulator|xcrun|orb)(?![\w./-])")
+        tool = re.compile(r"(?<![\w.~-])~?/(?:[\w.-]+(?: [\w.-]+)*/)*"
+                          r"(?:ps|adb|emulator|xcrun|orb|simctl|pkill|pgrep|killall|lsof)(?![\w./-])")
         for name in ("lease", "leaselib.py", "emulator-lease"):
             with open(os.path.join(HERE, name)) as f:
                 tree = ast.parse(f.read())
@@ -781,7 +782,7 @@ exit 0
 
 FAKE_EMULATOR = """#!/bin/sh
 # fake emulator: logs argv, marks emulator-<port> up, then idles until the test removes $FAKE_DIR
-# (at most about 20 s), so no teardown has to signal a recorded pid
+# (at most 200 sleeps of 0.1 s: about 20 s, longer under load), so no teardown has to signal a recorded pid
 echo "$@" >> "$FAKE_DIR/emulator-argv"
 while [ $# -gt 0 ]; do [ "$1" = -port ] && port="$2"; shift; done
 touch "$FAKE_DIR/up-emulator-$port"
