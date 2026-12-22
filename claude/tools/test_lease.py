@@ -1,9 +1,11 @@
+import ast
 import contextlib
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -18,9 +20,31 @@ TOOL = os.path.join(HERE, "lease")
 SHIM = os.path.join(HERE, "emulator-lease")
 
 
+def isolate(test, root):
+    """Put fake ps, adb and emulator first on PATH for this test and its subprocesses; return their dir.
+    Without them a release can SIGTERM a real emulator on the same console port."""
+    fake = os.path.join(root, "fake")
+    os.makedirs(fake)
+    for name, text in (("ps", FAKE_PS), ("adb", FAKE_ADB), ("emulator", FAKE_EMULATOR)):
+        path = os.path.join(fake, name)
+        with open(path, "w") as f:
+            f.write(text)
+        os.chmod(path, 0o755)
+    env = unittest.mock.patch.dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"], FAKE_DIR=fake)
+    env.start()
+    test.addCleanup(env.stop)
+    # A fake that cannot be executed is skipped by the PATH lookup, which then finds the real ps.
+    # Not an assert: python -O drops those, and the test would go on against the real processes.
+    probe = subprocess.run(["ps", "-Ao", "pid=,pgid=,command="], capture_output=True)
+    if (probe.returncode, probe.stdout) != (0, b""):
+        raise RuntimeError("the real ps is reachable")
+    return fake
+
+
 class AndroidLeaseTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        isolate(self, self.dir.name)
         loader = importlib.machinery.SourceFileLoader("lease_mod", TOOL)
         spec = importlib.util.spec_from_loader("lease_mod", loader)
         self.m = importlib.util.module_from_spec(spec)
@@ -33,6 +57,7 @@ class AndroidLeaseTest(unittest.TestCase):
         self.m.ANDROID.dir = self.adir
         self.m.ANDROID.phone_dir = self.pdir
         self.m.ANDROID.old_dir = os.path.join(self.dir.name, "old")
+        self.m.IOS.dir = os.path.join(self.dir.name, "ios")  # its real leases would count in the budget
         self.m.WAIT = 0.3
         self.m.POLL = 0.05
         self.m.BOOT_TIMEOUT = 2
@@ -630,11 +655,51 @@ class AndroidLeaseTest(unittest.TestCase):
         self.assertEqual(self.lease()["owner"], "a")
 
 
+    def stand_in(self, port):
+        """A harmless process that the real ps shows as an emulator on this port, in its own process group."""
+        p = subprocess.Popen(["emulator", "-e", "sleep 60", "--", "-port", str(port)], executable="/usr/bin/perl",
+                             start_new_session=True)
+        reaper = threading.Thread(target=p.wait)  # a zombie would still look alive to the fake ps
+        reaper.start()
+        self.addCleanup(reaper.join)
+        self.addCleanup(p.kill)
+        return p
+
+    def test_release_sees_only_the_fake_process_list(self):
+        port = 59998  # no lease slot's port, so no other session's release matches the stand-ins
+        self.m.BASE_PORT = port
+        self.m.emulator_procs, self.m.terminate = self.real_procs, self.real_terminate
+        self.m.STOP_WAIT = 30  # one slow fake ps call under load must not fail the release
+        unlisted, listed = self.stand_in(port), self.stand_in(port)
+        real = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(unlisted.pid)], capture_output=True, text=True)
+        self.assertRegex(real.stdout, rf"^emulator .*-port {port}$")
+        with open(os.path.join(os.environ["FAKE_DIR"], "procs"), "w") as f:
+            f.write(f"{listed.pid} {listed.pid} emulator -port {port}\n")
+        self.assertEqual(self.run_main("acquire", "a", "--avd", "pix")[0], 0)
+        self.assertEqual(self.run_main("release", "a")[0], 0)
+        self.assertEqual(listed.wait(timeout=5), -signal.SIGTERM)
+        self.assertIsNone(unlisted.poll())
+
+
+class ToolPathTest(unittest.TestCase):
+    def test_no_process_or_device_tool_is_called_by_absolute_path(self):
+        """A call by absolute path would pass by the fakes on PATH and reach real processes."""
+        tool = re.compile(r"(?<![\w.~-])~?/(?:[\w.-]+(?: [\w.-]+)*/)*"
+                          r"(?:ps|adb|emulator|xcrun|orb|simctl|pkill|pgrep|killall|lsof)(?![\w./-])")
+        for name in ("lease", "leaselib.py", "emulator-lease"):
+            with open(os.path.join(HERE, name)) as f:
+                tree = ast.parse(f.read())
+            found = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str) and tool.search(n.value)]
+            self.assertEqual(found, [], name)
+
+
 class SharedKindTest(unittest.TestCase):
     """The shared kind through a fake resource: many holders, stop after the last."""
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        isolate(self, self.dir.name)
         loader = importlib.machinery.SourceFileLoader("lease_mod_shared", TOOL)
         spec = importlib.util.spec_from_loader("lease_mod_shared", loader)
         self.m = importlib.util.module_from_spec(spec)
@@ -687,6 +752,17 @@ class SharedKindTest(unittest.TestCase):
         self.assertEqual(self.calls, ["stop"])
 
 
+FAKE_PS = """#!/bin/sh
+# fake ps: only the lines of $FAKE_DIR/procs ("pid pgid command") whose process is alive.
+# It takes the arguments lease passes and no others.
+[ $# = 2 ] && [ "$1" = -Ao ] && [ "$2" = pid=,pgid=,command= ] || exit 1
+[ -f "$FAKE_DIR/procs" ] || exit 0
+while read -r pid line; do
+  kill -0 "$pid" 2>/dev/null && echo "$pid $line"
+done < "$FAKE_DIR/procs"
+exit 0
+"""
+
 FAKE_ADB = """#!/bin/sh
 # fake adb: a device is up while $FAKE_DIR/up-<serial> exists
 d="$FAKE_DIR"
@@ -705,42 +781,27 @@ exit 0
 """
 
 FAKE_EMULATOR = """#!/bin/sh
-# fake emulator: logs argv, marks emulator-<port> up, then idles under another name
+# fake emulator: logs argv, marks emulator-<port> up, then idles until the test removes $FAKE_DIR
+# (at most 200 sleeps of 0.1 s: about 20 s, longer under load), so no teardown has to signal a recorded pid
 echo "$@" >> "$FAKE_DIR/emulator-argv"
-echo $$ >> "$FAKE_DIR/emulator-pid"
 while [ $# -gt 0 ]; do [ "$1" = -port ] && port="$2"; shift; done
 touch "$FAKE_DIR/up-emulator-$port"
-exec sleep 20
+n=0
+while [ -d "$FAKE_DIR" ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done
 """
 
 
 class EmulatorShimTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.fake = os.path.join(self.tmp.name, "fake")
-        os.makedirs(self.fake)
-        for name, text in (("adb", FAKE_ADB), ("emulator", FAKE_EMULATOR)):
-            path = os.path.join(self.fake, name)
-            with open(path, "w") as f:
-                f.write(text)
-            os.chmod(path, 0o755)
-        self.env = dict(os.environ, PATH=self.fake + os.pathsep + os.environ["PATH"], FAKE_DIR=self.fake,
+        self.fake = isolate(self, self.tmp.name)
+        self.env = dict(os.environ,
                         LEASE_DIR=os.path.join(self.tmp.name, "state"), EMULATOR_LEASE_DIR=os.path.join(self.tmp.name, "old"),
                         EMULATOR_LEASE_MAX="1",
                         EMULATOR_LEASE_WAIT="5", EMULATOR_LEASE_POLL="0.05", EMULATOR_STOP_WAIT="1")
         self.env.pop("EMULATOR_AVD", None)
 
     def tearDown(self):
-        try:
-            with open(os.path.join(self.fake, "emulator-pid")) as f:
-                pids = f.read().split()
-        except OSError:
-            pids = []
-        for pid in pids:
-            try:
-                os.kill(int(pid), signal.SIGKILL)
-            except (OSError, ValueError):
-                pass
         self.tmp.cleanup()
 
     def shim(self, *argv, **env):
