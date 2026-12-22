@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import subprocess
@@ -64,7 +65,7 @@ CASES = [
     (f"rm -rf {CLAUDE_TMP}/*/x", "deny"),
     (f"rm -rf {CLAUDE_TMP}/p/x", None),
     ("rm -rf /private/tmp/other/a/b", None),
-    ("rm -rf /", None),
+    ("rm -rf /", "deny"),
     ("rm -rf ~/x", "deny"),
     ("rm -rf $S/x", "deny"),
     ("rm ../x", "deny"),
@@ -110,7 +111,7 @@ CASES = [
     ("env FOO=1 rm $X", "deny"),
     ("command rm $X", "deny"),
     ("time rm $X", "deny"),
-    ("xargs rm $X", None),
+    ("xargs rm $X", "deny"),
     ("find . -exec rm $X", None),
     # safe rm mixed with anything else: deny, so the retry as its own command is allowed
     (f"rm -rf {WT}/target; df -h ~", "deny"),
@@ -157,11 +158,127 @@ CASES = [
     ('git commit -m "rm it', None),
     ("git status", None),
     ("ls " + WT, None),
+    # inner scripts of a local shell
+    ("bash -c 'rm -rf $X/*'", "deny"),
+    ('bash -c "rm -rf $X"', "deny"),
+    ("sh -c 'rm -rf $X'", "deny"),
+    ("zsh -lc 'rm -rf $X'", "deny"),
+    ("dash -euc 'rm -rf $X'", "deny"),
+    ("bash -o pipefail -c 'rm -rf $X'", "deny"),
+    ("/bin/bash -c 'rm -rf $X'", "deny"),
+    ('bash -c "rm -rf \\"\\$X\\""', "deny"),
+    ('bash -c "rm -rf $(pwd)/x"', "deny"),
+    ("if true; then sudo bash -c 'rm $X'; fi", "deny"),
+    ('eval "rm -rf $X"', "deny"),
+    ('trap "rm -rf $X" EXIT', "deny"),
+    ("trap 'rm -rf $X' EXIT", "deny"),
+    ("bash -c 'rm -rf build'", "deny"),
+    ("bash -c 'bash -c \"rm $X\"'", "deny"),
+    ("eval eval eval eval eval rm /a/b", "deny"),
+    ("""bash -c 'rm "$X'""", "deny"),
+    ("bash -c 'ls'", None),
+    ("bash -c 'rm -rf /opt/a/b'", None),
+    ("bash build.sh -c 'rm $X'", None),
+    ("trap - EXIT", None),
+    # command position
+    ("f(){ rm -rf $X; }", "deny"),
+    ("f () { rm -rf $X; }", "deny"),
+    ("case a in a) rm -rf $X;; esac", "deny"),
+    ("case a in\n  a)\n    rm -rf $X\n    ;;\n  *) rm $Y ;;\nesac", "deny"),
+    ("diff <(rm $X) a", "deny"),
+    ("diff <(ls a) <(ls b)", None),
+    # wrappers
+    ("timeout 5 rm -rf $X", "deny"),
+    ("timeout -k 5 -s KILL 10 rm -rf $X", "deny"),
+    ("nice rm -rf $X", "deny"),
+    ("nice -n 5 rm -rf $X", "deny"),
+    ("timeout 5 bash -c 'rm $X'", "deny"),
+    ("find /a | xargs rm -rf", "deny"),
+    ("find /a -print0 | xargs -0 -n 1 rm -f", "deny"),
+    ("ls | xargs -I {} rm {}", "deny"),
+    ("find /a | xargs grep rm", None),
+    ("find /a -exec rm {} +", None),
+    ("timeout 5 ls", None),
+    # critical paths
+    ("rm -rf /*", "deny"),
+    ("rm -rf /etc", "deny"),
+    ("rm -rf /etc/", "deny"),
+    ("rm -rf //etc", "deny"),
+    ("rm -rf /tmp/*", "deny"),
+    ("rm -rf /Users/*", "deny"),
+    ("rm -rf /Users", "deny"),
+    (f"rm -rf {HOME}", "deny"),
+    (f"rm -rf {HOME}/*", "deny"),
+    ("rm /tmp/foo", None),
+    ("rm /opt/foo", None),
+    ("rm -rf '/tmp/*'", None),
+    (f"rm -rf {HOME}/some-dir", None),
+    # other machines and plain mentions
+    ("git rm -q a", None),
+    ("docker run --rm x", None),
+    ("docker rm -f x", None),
+    ("docker exec c sh -c 'rm -rf /lab/run'", None),
+    ("orb -m flt bash -c 'rm -rf arch'", None),
+    ("grep 'rm -rf $X' f", None),
+    ("cat > /tmp/a/b <<'EOF'\nbash -c 'rm -rf $X'\nEOF", None),
+    ("git commit -m 'guard: bash -c rm -rf $X now denied'", None),
+    # perl time limit prefix and sudo options
+    ("perl -e 'alarm 20; exec @ARGV' rm -rf $X", "deny"),
+    ("perl -e 'alarm 20; exec @ARGV' -- rm -rf $X", "deny"),
+    ("/usr/bin/perl -e 'alarm 20; exec @ARGV' bash -c 'rm -rf $X'", "deny"),
+    ("perl -e 'alarm 20; exec @ARGV' docker exec c sh -c 'rm -rf /lab/run'", None),
+    ("perl -e 'alarm 20; exec @ARGV' orb -m flt bash -c 'rm -rf arch'", None),
+    ("perl -e 'alarm 20; exec @ARGV' ssh h 'rm -rf $X'", None),
+    ("perl -e 'print 1' rm $X", None),
+    ("perl script.pl -e 'exec @ARGV' rm $X", None),
+    ("sudo -u bob rm $X", "deny"),
+    ("sudo -n rm $X", "deny"),
+    ("sudo -nu bob -- rm $X", "deny"),
+    ("sudo --user bob bash -c 'rm $X'", "deny"),
+    ("sudo -u rm ls $X", None),
+    # a bare - is an operand
+    ("trap - EXIT; rm -rf $X", "deny"),
+    ("trap 'echo x' EXIT\nmake\ntrap - EXIT\nrm -rf \"$T\"", "deny"),
+    ("bash -c 'trap - EXIT; rm $X'", "deny"),
+    ("nice - x; rm $X", "deny"),
+    # macOS: /tmp, /etc and /var live under /private
+    ("rm -rf /private/tmp/*", "deny"),
+    ("rm -rf /private/etc", "deny"),
+    ("rm -rf /private/var", "deny"),
+    ("rm -rf /private/var/*", "deny"),
+    ("rm /private/tmp/foo", None),
+    ("rm -rf '/private/tmp/*'", None),
+    (f"rm -rf {TMP}/*", "allow"),
+    # shell options with a value, and $'...' whitespace escapes
+    ("bash --rcfile f -c 'rm $X'", "deny"),
+    ("bash --init-file f -c 'rm $X'", "deny"),
+    ("bash -c $'\\trm $X'", "deny"),
+    ("bash -c $'rm\\t$X'", "deny"),
+]
+
+spec = importlib.util.spec_from_file_location("bash_guard", HOOK)
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+NESTED = "eval $(" * 150
+# (command, expected): inputs that once ran past the hook's time limit
+SLOW = [
+    (NESTED + "ls" + ")" * 150, None),
+    (NESTED + "rm $X" + ")" * 150, "deny"),
+    ("bash -c '" + "(" * 100_000 + ' "', None),
+    ("<(" * 50_000, None),
+    ("$((" * 50_000, None),
+    ("do-" * 30_000 + " 'x", None),
+    # over the inner script budget: the unparsed rule
+    ("bash -c '" + ":;" * 60_000 + "rm $X'", "deny"),
+    ("bash -c '" + ":;" * 60_000 + "ls'", None),
 ]
 
 
-def run(stdin):
-    p = subprocess.run([sys.executable, HOOK], input=stdin, capture_output=True, text=True)
+def run(stdin, timeout=None):
+
+
+    p = subprocess.run([sys.executable, HOOK], input=stdin, capture_output=True, text=True, timeout=timeout)
     assert p.returncode == 0, p.stderr
     return json.loads(p.stdout) if p.stdout.strip() else None
 
@@ -169,11 +286,20 @@ def run(stdin):
 class BashGuardTest(unittest.TestCase):
     def test_table(self):
         for cmd, want in CASES:
-            out = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
+            data = {"tool_name": "Bash", "tool_input": {"command": cmd}}
+            direct = guard.decide(data)  # main() swallows exceptions, which would look like a pass
+            self.assertEqual(direct and direct[0], want, cmd)
+            out = run(json.dumps(data))
             got = out["hookSpecificOutput"]["permissionDecision"] if out else None
             self.assertEqual(got, want, cmd)
             if out:
                 self.assertTrue(out["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_work_is_bounded(self):
+        for cmd, want in SLOW:
+            with self.subTest(cmd=cmd[:30], size=len(cmd)):
+                out = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}), timeout=5)
+                self.assertEqual(out and out["hookSpecificOutput"]["permissionDecision"], want)
 
     def test_symlink_escape_passes(self):
         d = f"{CLAUDE_TMP}/lnk-test-guard"
@@ -204,6 +330,14 @@ class BashGuardTest(unittest.TestCase):
         self.assertEqual(out["permissionDecision"], "allow")
         out = go(f"rm -rf '{WT}/*'", WT + "/sub")  # quoted literal *: not the cwd
         self.assertNotIn("working directory", (out or {}).get("permissionDecisionReason", ""))
+
+    def test_glob_under_cwd_and_parents(self):
+        cwd = f"{HOME}/dotfiles/sub"
+        for cmd, want in ((f"rm {cwd}/*", "deny"), (f"rm {HOME}/dotfiles/*.bak", "deny"),
+                          (f"bash -c 'rm -rf {cwd}'", "deny"), (f"rm {cwd}/build/*", None)):
+            out = run(json.dumps({"tool_name": "Bash", "cwd": cwd, "tool_input": {"command": cmd}}))
+            got = out["hookSpecificOutput"]["permissionDecision"] if out else None
+            self.assertEqual(got, want, cmd)
 
     def test_deny_reason(self):
         out = run(json.dumps({"tool_name": "Bash", "tool_input": {"command": "cd /x && make"}}))
