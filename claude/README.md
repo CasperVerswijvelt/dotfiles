@@ -59,7 +59,7 @@ and what to turn off. `claude/scripts/tool-usage.py` counts MCP and skill calls 
 |---|---|
 | Rules every agent needs: `claude/CLAUDE.md`; roles and git rules: `claude/skills/my-feature-flow`; feature-session rules: `claude/output-styles/main-thread.md` | The `## Workflow contract` in its `CLAUDE.md` |
 | Skills `my-*` and agents `my-*` | Gate and land scripts, git hooks |
-| Retro tools: `claude/tools/retro` | Plans, tracker or status file |
+| Retro tools: `claude/tools/retro` (its logs live outside dotfiles: `~/.config/dotfiles/retro-log-dir` names the folder) | Plans, tracker or status file |
 | Contract template: `claude/contract-template.md` | Decisions log, review rubric |
 | Run cap: `claude/tools/heavy-slot` (heavy runs machine-wide, slots from RAM and performance cores, `HEAVY_SLOTS` overrides; detached job plus attach inside Claude Code) | Justfile calls to it |
 

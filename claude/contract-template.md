@@ -28,5 +28,5 @@ genuine exceptions, and never restates a generic rule from the personal config.
 - Follow-ups: GitHub issues via `gh issue create`, one each, linked from the PR body   # where leftover real work is filed; default: the host's issue tracker
 - Review pitfalls: <blockers and majors specific to this project, or the file that lists them>
 - Extra review areas: <name: what it covers>
-- Lasting choices: <extra areas beyond CLAUDE.md's list, e.g. device protocol>   # optional
+- Lasting choices: <extra areas beyond CLAUDE.md's list, e.g. file format>   # optional
 ```

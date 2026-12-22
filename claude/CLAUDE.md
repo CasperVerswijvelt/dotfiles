@@ -7,7 +7,7 @@ CLAUDE.md wins where they differ. Its `## Workflow contract` section sets the pr
 
 - Verify objectively: test it, measure it, drive the real app yourself. Hand Casper no
   click-through checklists.
-- Ask him only for what a human must observe (which speaker played, does it look right).
+- Ask him only for what a human must observe (did the phone vibrate, does it look right).
 - Require him present for a step whose failure would leave no trace afterwards.
 - Motion and feel are Casper's call, judged live on the contract's `Preview`: before the
   plan is written and again before merge. His verdict is the gate. Tests still pin timing.

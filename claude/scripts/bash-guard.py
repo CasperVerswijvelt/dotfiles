@@ -13,7 +13,7 @@ import sys
 
 CD_REASON = "Run it without cd: use absolute paths, one plain command (Shell hygiene)."
 GLOB = r"[^/*?\[\]{}]+"
-WORKTREE = re.compile(r"^/Users/me/Developer/" + GLOB + r"/\.claude/worktrees/" + GLOB + r"/(.+)$")
+WORKTREE = re.compile(r"^" + re.escape(os.path.expanduser("~")) + r"/Developer/" + GLOB + r"/\.claude/worktrees/" + GLOB + r"/(.+)$")
 TMP = re.compile(r"^/(?:private/)?tmp/claude-501/" + GLOB + r"/(.+)$")
 DYN_REASON = "rm needs a literal absolute path: no variables, ~ or substitutions (Claude Code prompts for these even in bypass mode)."
 REL_REASON = "rm needs an absolute path with a glob only in the last part (Claude Code prompts otherwise)."

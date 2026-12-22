@@ -8,6 +8,30 @@ description: Retrospective on Claude Code sessions, measured from the transcript
 Input: session ids, or "last N sessions" of a project. Output: an HTML page link and the
 top 3 findings.
 
+## Log folder
+
+The logs live outside dotfiles. Read the folder's path first: one line in
+`~/.config/dotfiles/retro-log-dir` (a leading `~` is allowed). If that file is missing, empty or
+points to no existing folder, ask Casper where to log and offer to write the file. Below,
+`<log dir>` is that folder. Create a missing log file with its header:
+
+- `catches.md`: what the checks caught. Severity: blocker, major, minor. Only real catches
+  count (a confirmed bug or rule break, not a style nit). Classes: each review area, plan-close
+  review, live check, goldens, UI pairs, gate, and any other named check.
+  - `## Caught`: date, project, class, what it caught, severity.
+  - `## Escaped` (bugs found later that an existing or removed check would have caught): date
+    found, project, bug, found by, check that would have caught it, check state (existing /
+    removed).
+- `fix-ledger.md`: process fixes and their predictions, one ledger for all projects. Status:
+  open, worked, no effect, worse, too little data, kept, removed <date>, superseded <date>,
+  retired <date>. Rows ending in the last three move to the Archive table.
+  - Main table, and `## Archive` with the same columns: id, date, project, change, commits,
+    prediction (metric, direction, size), status, evidence.
+  - `## Casper's signal`: date of retro, project, round / check, items.
+- `retro-log.md`: one table, one row per retro, with the columns of step 8.
+
+Commit changes to these files in the log folder's repo, never in dotfiles.
+
 1. **Measure.** Run from the project's directory and write the JSON to the scratchpad:
    `python3 "$(realpath <skill dir>/../../tools/retro/retro.py)" --json <out.json> <session ids>`
    (`<skill dir>` is this skill's directory, a symlink into the repo, hence `realpath`).
@@ -23,7 +47,7 @@ top 3 findings.
    window and reports what landed against what was planned. It also counts the items in
    Casper's feedback rounds and milestone checks in the window (the project's roadmap and
    plans, e.g. "Feedback round" plans) and lists them per round.
-3. **Review the ledger.** For every `open` row in `~/dotfiles/claude/tools/retro/fix-ledger.md`
+3. **Review the ledger.** For every `open` row in `<log dir>/fix-ledger.md`
    (and any "too little data"), compare its prediction with this retro's numbers and set the
    status (worked, no effect, worse, too little data) with evidence: retro dates and
    numbers. A "worse" row goes to Casper as a question on the page's findings and in the feature session's
@@ -46,7 +70,7 @@ top 3 findings.
    class: keep, slim, cut or replace. The yardstick is the project's stated priorities: the
    contract `Stage:` line in its CLAUDE.md and the criteria in its decisions log. Output a
    table (activity / time / cost / caught / verdict), then concrete proposals, each with
-   the time and cost saved per plan. Read `~/dotfiles/claude/tools/retro/catches.md` first:
+   the time and cost saved per plan. Read `<log dir>/catches.md` first:
    a class with repeated real catches is marked keep and is not proposed for cutting without
    evidence; a removed check listed under Escaped is proposed for restoring. The reviewer
    then appends this retro's catches and escapes (bugs found later by Casper, a later plan
@@ -59,15 +83,16 @@ top 3 findings.
    summary, time and tokens by role, the value table, progress vs plan, ranked findings, main-thread turns
    that needed Casper, and a trend section: per-task metrics across the retro-log rows and
    every ledger row with its status.
-8. **Log** one row in `~/dotfiles/claude/tools/retro/retro-log.md`: date, project,
+8. **Log** one row in `<log dir>/retro-log.md`: date, project,
    sessions, wall, cost, gate minutes, agents, tasks, cost/task, wakes/task, gate min/task,
    review rounds/task (n/a if not measurable). From the JSON: wall = sum of `wall` over
    agents with `role` "main"; cost = `totals.cost` (if an agent's `cost_usd` is null for an
    unpriced model, log the priced subtotal with a `+` suffix); gate minutes =
    `totals.time` gate + land + goldens, seconds / 60; agents = `len(agents)`; the per-task columns come from `per_task`.
    For each process fix applied after this retro, whoever applies it adds a row to
-   `fix-ledger.md` in the same commit: date, project, change, commit sha, a prediction naming
-   its metric, direction and size, status `open`.
+   `<log dir>/fix-ledger.md`: id, date, project, change, the fix's commit sha, a prediction naming
+   its metric, direction and size, status `open`. The row is committed in the log folder's repo,
+   after the fix's commit.
 
 ## What an audit optimises
 
@@ -78,9 +103,9 @@ robust, maintainable and extendable. Rate each cut against that bar as well as i
 Casper believes Opus is needed where it is kept: challenge that when evidence says otherwise,
 and say plainly when there is no evidence either way.
 
-## Max yardstick
+## Quota yardstick
 
-Plan: Max (from Dec 2026). Report per retro: rate-limit hits (target 0, with the agents they
+Report per retro: rate-limit hits (target 0, with the agents they
 killed), wall time per task, Casper's turns per plan, and weekly usage as a share of the plan
 limit when it is visible. Dollars are API-priced and only rank where time goes.
 

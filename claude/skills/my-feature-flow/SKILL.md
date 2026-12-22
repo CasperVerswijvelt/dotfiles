@@ -142,7 +142,7 @@ branches, with `my-worktree-cleanup`'s script). The same cleanup follows a stand
 Stop what the feature itself used: release its leases (`~/dotfiles/claude/tools/lease android|ios|orb release <owner>`)
 and stop dev servers and flutter/dart processes. Never `xcrun simctl shutdown all`: it stops simulators other agents hold. Never stop a Claude session or remote-control process: SIGTERM makes claude
 archive the session on claude.ai and delete its worktree. Closing a session is Casper's call
-(archive on claude.ai; `rc prune` reaps archived ones).
+(archive on claude.ai).
 
 **Milestone close** (the contract's milestone, or Casper's call) is the heavy one: the
 contract's full gate once, in the landing step of the last task; the full status rewrite;

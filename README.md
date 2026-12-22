@@ -50,7 +50,8 @@ How I use it day to day: [`claude/README.md`](claude/README.md).
 - **Roles** (`claude/agents/`): `my-orchestrator` (Opus) owns one plan or PR,
   `my-implementer` (Sonnet, Opus when the plan marks a task) does one scoped task, `my-reviewer` (Opus) reviews read-only, `my-scout` (Haiku) does fact lookups. The feature session decides and delegates.
 - **Skills** (`claude/skills/`): `my-feature-flow` (branch to PR), `my-review` (review and
-  grading), `my-repo-audit`, `my-consistency-sweep`, `my-decision-log`, `my-open-items`, `my-retro` (session retrospective, `claude/tools/retro/`).
+  grading), `my-repo-audit`, `my-consistency-sweep`, `my-decision-log`, `my-open-items`, `my-retro` (session retrospective, `claude/tools/retro/`;
+  its logs live outside this repo, in the folder named in `~/.config/dotfiles/retro-log-dir`).
 - **Workflow contract**: each project can add a `## Workflow contract` section to its own
   `CLAUDE.md`: stage, gate, base branch, merge policy and so on. The template is
   `claude/contract-template.md`. Without one, the project is treated as mature.

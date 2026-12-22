@@ -5,12 +5,14 @@ import sys
 import unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bash-guard.py")
-WT = "/Users/me/Developer/my-project/.claude/worktrees/agent-1"
+HOME = os.path.expanduser("~")
+PROJECT = f"{HOME}/Developer/my-project"
+WT = f"{PROJECT}/.claude/worktrees/agent-1"
 TMP = "/private/tmp/claude-501/-Users-x-proj/sess-1/scratchpad"
 
 TRIGGER = (
-    "cd /Users/me/Developer/my-project/.claude/worktrees/agent-ae19f4ab3c3cc622f; "
-    "S=/private/tmp/claude-501/x; rm game/shots/*; TAG=before $S/shoot.sh"
+    f"cd {PROJECT}/.claude/worktrees/agent-ae19f4ab3c3cc622f; "
+    "S=/private/tmp/claude-501/x; rm app/shots/*; TAG=before $S/shoot.sh"
 )
 
 # (command, expected) where expected is "deny", "allow" or None (pass through)
@@ -24,7 +26,7 @@ CASES = [
     ("pushd /x && ls", "deny"),
     ("cd /x", None),
     ("make && cd /x", None),
-    (f"rm -rf {WT}/game/shots/*.png", "allow"),
+    (f"rm -rf {WT}/app/shots/*.png", "allow"),
     (f"rm -f '{WT}/a b/c'", "allow"),
     (f"rm {WT}/a {WT}/b", "allow"),
     (f"rm -rf {WT}/a && rm {WT}/b", "allow"),
@@ -42,9 +44,9 @@ CASES = [
     (f"rm -rf {WT}/$(pwd)", "deny"),
     (f"rm -rf {WT}/x; ls", None),
     (f"rm -rf {WT}/x > /dev/null", None),
-    ("rm -rf /Users/me/Developer/*/.claude/worktrees/a/x", "deny"),
-    ("rm -rf /Users/me/Developer/p/.claude/worktrees/*/x", "deny"),
-    ("rm -rf /Users/me/Developer/p", None),
+    (f"rm -rf {HOME}/Developer/*/.claude/worktrees/a/x", "deny"),
+    (f"rm -rf {HOME}/Developer/p/.claude/worktrees/*/x", "deny"),
+    (f"rm -rf {HOME}/Developer/p", None),
     (f"rm -rf {TMP}/x", "allow"),
     ("rm -rf /tmp/claude-501/-Users-x-proj/sess-1/x", "allow"),
     ("rm -rf /private/tmp/claude-501", None),
@@ -55,7 +57,7 @@ CASES = [
     ("rm -rf ~/x", "deny"),
     ("rm -rf $S/x", "deny"),
     ("rm ../x", "deny"),
-    ("rm game/x", "deny"),
+    ("rm app/x", "deny"),
     ("rm --no-preserve-root -rf " + WT + "/x", None),
     (f"rm -rf {WT}/n//", None),
     (f"rm -rf {WT}/n/.", None),
@@ -129,6 +131,11 @@ class BashGuardTest(unittest.TestCase):
             self.assertIsNone(run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})))
         finally:
             os.remove(d)
+
+    def test_other_users_home_passes(self):
+        other = os.path.join(os.path.dirname(HOME), "another-user")
+        cmd = f"rm -rf {other}/Developer/my-project/.claude/worktrees/agent-1/x"
+        self.assertIsNone(run(json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})))
 
     def test_cwd_and_parent(self):
         def go(cmd, cwd):

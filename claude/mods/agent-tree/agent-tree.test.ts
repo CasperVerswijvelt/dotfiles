@@ -334,11 +334,11 @@ test('tool.call shows the current tool while it runs', async ($, on) => {
   let seen = ''
   onTool = async () => {
     const ui = await $.ui.mount({ plugin: 'agent-tree', surface: 'terminal', component: 'Pane', props: {} as never, requestId: 'agent-tree' })
-    seen = (await ui.find({ type: 'Text', text: /Edit GroupStore/ }))?.text ?? ''
+    seen = (await ui.find({ type: 'Text', text: /Edit Example/ }))?.text ?? ''
     await ui.unmount()
   }
-  await $.tool.call({ tool: 'Edit', file_path: '/x/GroupStore.swift', agentId: 'a1', tool_use_id: 't' } as never)
-  expect(seen).toMatch(/Edit GroupStore\.swift/)
+  await $.tool.call({ tool: 'Edit', file_path: '/x/Example.swift', agentId: 'a1', tool_use_id: 't' } as never)
+  expect(seen).toMatch(/Edit Example\.swift/)
   expect(seen).not.toMatch(/worker/)
 })
 
