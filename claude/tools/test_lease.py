@@ -1,9 +1,11 @@
+import ast
 import contextlib
 import importlib.machinery
 import importlib.util
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -32,7 +34,10 @@ def isolate(test, root):
     env.start()
     test.addCleanup(env.stop)
     # A fake that cannot be executed is skipped by the PATH lookup, which then finds the real ps.
-    assert subprocess.run(["ps"], capture_output=True).stdout == b"", "the real ps is reachable"
+    # Not an assert: python -O drops those, and the test would go on against the real processes.
+    probe = subprocess.run(["ps", "-Ao", "pid=,pgid=,command="], capture_output=True)
+    if (probe.returncode, probe.stdout) != (0, b""):
+        raise RuntimeError("the real ps is reachable")
     return fake
 
 
@@ -650,6 +655,44 @@ class AndroidLeaseTest(unittest.TestCase):
         self.assertEqual(self.lease()["owner"], "a")
 
 
+    def stand_in(self, port):
+        """A harmless process that the real ps shows as an emulator on this port, in its own process group."""
+        p = subprocess.Popen(["emulator", "-e", "sleep 60", "--", "-port", str(port)], executable="/usr/bin/perl",
+                             start_new_session=True)
+        reaper = threading.Thread(target=p.wait)  # a zombie would still look alive to the fake ps
+        reaper.start()
+        self.addCleanup(reaper.join)
+        self.addCleanup(p.kill)
+        return p
+
+    def test_release_sees_only_the_fake_process_list(self):
+        port = 59998  # no lease slot's port, so no other session's release matches the stand-ins
+        self.m.BASE_PORT = port
+        self.m.emulator_procs, self.m.terminate = self.real_procs, self.real_terminate
+        self.m.STOP_WAIT = 30  # one slow fake ps call under load must not fail the release
+        unlisted, listed = self.stand_in(port), self.stand_in(port)
+        real = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(unlisted.pid)], capture_output=True, text=True)
+        self.assertRegex(real.stdout, rf"^emulator .*-port {port}$")
+        with open(os.path.join(os.environ["FAKE_DIR"], "procs"), "w") as f:
+            f.write(f"{listed.pid} {listed.pid} emulator -port {port}\n")
+        self.assertEqual(self.run_main("acquire", "a", "--avd", "pix")[0], 0)
+        self.assertEqual(self.run_main("release", "a")[0], 0)
+        self.assertEqual(listed.wait(timeout=5), -signal.SIGTERM)
+        self.assertIsNone(unlisted.poll())
+
+
+class ToolPathTest(unittest.TestCase):
+    def test_no_process_or_device_tool_is_called_by_absolute_path(self):
+        """A call by absolute path would pass by the fakes on PATH and reach real processes."""
+        tool = re.compile(r"(?<![\w.~-])/(?:[\w.-]+/)*(?:ps|adb|emulator|xcrun|orb)(?![\w./-])")
+        for name in ("lease", "leaselib.py", "emulator-lease"):
+            with open(os.path.join(HERE, name)) as f:
+                tree = ast.parse(f.read())
+            found = [n.value for n in ast.walk(tree)
+                     if isinstance(n, ast.Constant) and isinstance(n.value, str) and tool.search(n.value)]
+            self.assertEqual(found, [], name)
+
+
 class SharedKindTest(unittest.TestCase):
     """The shared kind through a fake resource: many holders, stop after the last."""
 
@@ -709,7 +752,9 @@ class SharedKindTest(unittest.TestCase):
 
 
 FAKE_PS = """#!/bin/sh
-# fake ps: only the lines of $FAKE_DIR/procs ("pid pgid command") whose process is alive
+# fake ps: only the lines of $FAKE_DIR/procs ("pid pgid command") whose process is alive.
+# It takes the arguments lease passes and no others.
+[ $# = 2 ] && [ "$1" = -Ao ] && [ "$2" = pid=,pgid=,command= ] || exit 1
 [ -f "$FAKE_DIR/procs" ] || exit 0
 while read -r pid line; do
   kill -0 "$pid" 2>/dev/null && echo "$pid $line"
@@ -735,12 +780,13 @@ exit 0
 """
 
 FAKE_EMULATOR = """#!/bin/sh
-# fake emulator: logs argv, marks emulator-<port> up, then idles under another name
+# fake emulator: logs argv, marks emulator-<port> up, then idles until the test removes $FAKE_DIR
+# (at most about 20 s), so no teardown has to signal a recorded pid
 echo "$@" >> "$FAKE_DIR/emulator-argv"
-echo $$ >> "$FAKE_DIR/emulator-pid"
 while [ $# -gt 0 ]; do [ "$1" = -port ] && port="$2"; shift; done
 touch "$FAKE_DIR/up-emulator-$port"
-exec sleep 20
+n=0
+while [ -d "$FAKE_DIR" ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done
 """
 
 
@@ -755,16 +801,6 @@ class EmulatorShimTest(unittest.TestCase):
         self.env.pop("EMULATOR_AVD", None)
 
     def tearDown(self):
-        try:
-            with open(os.path.join(self.fake, "emulator-pid")) as f:
-                pids = f.read().split()
-        except OSError:
-            pids = []
-        for pid in pids:
-            try:
-                os.kill(int(pid), signal.SIGKILL)
-            except (OSError, ValueError):
-                pass
         self.tmp.cleanup()
 
     def shim(self, *argv, **env):
@@ -790,27 +826,6 @@ class EmulatorShimTest(unittest.TestCase):
         self.assertIn("emulator-5554", run.stderr)
         self.assertEqual(self.shim("status").stdout, "free\n")
         self.assertEqual(self.shim("acquire", "a").returncode, 2)
-
-    def stand_in(self):
-        """A harmless process that the real ps shows as an emulator on port 5554, in its own process group."""
-        p = subprocess.Popen(["emulator", "-e", "sleep 60", "--", "-port", "5554"], executable="/usr/bin/perl",
-                             start_new_session=True)
-        reaper = threading.Thread(target=p.wait)  # a zombie would still look alive to the fake ps
-        reaper.start()
-        self.addCleanup(reaper.join)
-        self.addCleanup(p.kill)
-        return p
-
-    def test_release_sees_only_the_fake_process_list(self):
-        unlisted, listed = self.stand_in(), self.stand_in()
-        real = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(unlisted.pid)], capture_output=True, text=True)
-        self.assertRegex(real.stdout, r"^emulator .*-port 5554$")
-        with open(os.path.join(self.fake, "procs"), "w") as f:
-            f.write(f"{listed.pid} {listed.pid} emulator -port 5554\n")
-        self.assertEqual(self.shim("acquire", "a", "--avd", "pix").returncode, 0)
-        self.assertEqual(self.shim("release", "a").returncode, 0)
-        self.assertEqual(listed.wait(timeout=5), -signal.SIGTERM)
-        self.assertIsNone(unlisted.poll())
 
 
 if __name__ == "__main__":

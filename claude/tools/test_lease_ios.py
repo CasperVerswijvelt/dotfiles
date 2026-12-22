@@ -1,6 +1,5 @@
 import json
 import os
-import signal
 import subprocess
 import sys
 import tempfile
@@ -76,15 +75,6 @@ class IosLeaseTest(unittest.TestCase):
         self.set_sims({RT + "26-1": [sim("iPhone 18 Pro", "UDID-A")]})
 
     def tearDown(self):
-        try:
-            with open(os.path.join(self.fake, "emulator-pid")) as f:
-                for pid in f.read().split():
-                    try:
-                        os.kill(int(pid), signal.SIGKILL)
-                    except OSError:
-                        pass
-        except OSError:
-            pass
         self.tmp.cleanup()
 
     def set_sims(self, devices):
