@@ -6,14 +6,25 @@ import unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bash-guard.py")
 HOME = os.path.expanduser("~")
+UID = os.getuid()
+CLAUDE_TMP = f"/private/tmp/claude-{UID}"
 PROJECT = f"{HOME}/Developer/my-project"
 WT = f"{PROJECT}/.claude/worktrees/agent-1"
-TMP = "/private/tmp/claude-501/-Users-x-proj/sess-1/scratchpad"
+TMP = f"{CLAUDE_TMP}/-Users-x-proj/sess-1/scratchpad"
 
 TRIGGER = (
     f"cd {PROJECT}/.claude/worktrees/agent-ae19f4ab3c3cc622f; "
-    "S=/private/tmp/claude-501/x; rm app/shots/*; TAG=before $S/shoot.sh"
+    f"S={CLAUDE_TMP}/x; rm app/shots/*; TAG=before $S/shoot.sh"
 )
+
+# Shortened from real commands: the rm lines are in a heredoc that writes a script.
+STUB = """S={TMP}
+cat > $S/stubtest.sh <<'EOF'
+export STUB_SUMS="$t/sums"
+case_() {{ echo "== $1"; shift; rm -f "$STUB_SUMS"; env "$@"; }}
+touch "$r/dirty"; case_ "dirty"; rm -f "$r/dirty"
+EOF
+bash $S/stubtest.sh $S"""
 
 # (command, expected) where expected is "deny", "allow" or None (pass through)
 CASES = [
@@ -42,16 +53,16 @@ CASES = [
     (f"rm -rf {WT}/x $HOME", "deny"),
     (f"rm -rf {WT}/$X", "deny"),
     (f"rm -rf {WT}/$(pwd)", "deny"),
-    (f"rm -rf {WT}/x; ls", None),
-    (f"rm -rf {WT}/x > /dev/null", None),
+    (f"rm -rf {WT}/x; ls", "deny"),
+    (f"rm -rf {WT}/x > /dev/null", "deny"),
     (f"rm -rf {HOME}/Developer/*/.claude/worktrees/a/x", "deny"),
     (f"rm -rf {HOME}/Developer/p/.claude/worktrees/*/x", "deny"),
     (f"rm -rf {HOME}/Developer/p", None),
     (f"rm -rf {TMP}/x", "allow"),
-    ("rm -rf /tmp/claude-501/-Users-x-proj/sess-1/x", "allow"),
-    ("rm -rf /private/tmp/claude-501", None),
-    ("rm -rf /private/tmp/claude-501/*/x", "deny"),
-    ("rm -rf /private/tmp/claude-501/p/x", None),
+    (f"rm -rf /tmp/claude-{UID}/-Users-x-proj/sess-1/x", "allow"),
+    (f"rm -rf {CLAUDE_TMP}", None),
+    (f"rm -rf {CLAUDE_TMP}/*/x", "deny"),
+    (f"rm -rf {CLAUDE_TMP}/p/x", None),
     ("rm -rf /private/tmp/other/a/b", None),
     ("rm -rf /", None),
     ("rm -rf ~/x", "deny"),
@@ -64,7 +75,8 @@ CASES = [
     (f"rm -rf {WT}/n/./", None),
     (f"rm -rf {WT}/./n", None),
     (f"rm -rf {WT}/n/", None),
-    ("rm -rf /private/tmp/claude-501/./x/y", None),
+    (f"rm -rf {CLAUDE_TMP}/./x/y", None),
+    (f"rm -rf /private/tmp/claude-{UID + 1}/p/s/x", None),
     (f"rm -rf {WT}/n/.g*", None),
     (f"rm -rf {WT}/n/.[!.]*", None),
     (f"rm -rf {WT}/n/.*", None),
@@ -84,7 +96,7 @@ CASES = [
     ("git rm foo", None),
     ("echo rm $X", None),
     ("git rm $X && echo rm ~", None),
-    (f"rm -rf {WT}/x > /dev/null", None),
+    (f"rm -rf {WT}/x > /dev/null", "deny"),
     ("cat <<'EOF'\nimport os\nrm -rf $X\nEOF", None),
     ("python3 - <<EOF\nos.system('rm -rf $HOME')\nEOF\nrm -rf $Y", "deny"),
     (f"for f in {WT}/a {WT}/b; do rm \"$f\"; done", "deny"),
@@ -100,6 +112,49 @@ CASES = [
     ("time rm $X", "deny"),
     ("xargs rm $X", None),
     ("find . -exec rm $X", None),
+    # safe rm mixed with anything else: deny, so the retry as its own command is allowed
+    (f"rm -rf {WT}/target; df -h ~", "deny"),
+    (f"W={WT}; rm {WT}/a.rs; git -C $W diff --stat", "deny"),
+    (f"rm -f {TMP}/fail.log; ~/tool run 2>&1 | grep -v x", "deny"),
+    (f"rm -f {WT}/a 2>/dev/null", "deny"),
+    (f"(rm -f {WT}/a)", "deny"),
+    (f"echo $(rm {WT}/a)", "deny"),
+    (f"rm {WT}/a\\ b", "deny"),
+    (f"rm {WT}/a \\\n  {WT}/b", "allow"),
+    (f"rm -f {WT}/a  # don't keep it", "allow"),
+    (f"rm /opt/x; ls", None),
+    (f"sudo rm {WT}/a", None),
+    # comments, substitutions and here-strings must not hide or invent an rm
+    ("# it's stale\nrm -f \"$X\"\n# that's all", "deny"),
+    ("ls # don't\nf() { rm -f \"$STUB_SUMS\"; }", "deny"),
+    ("echo ok # rm $X", None),
+    ("echo ${#a} $# a#b; rm $X", "deny"),
+    ('echo "$(echo "it\'s")"; rm $X; echo \'', "deny"),
+    ("grep x <<< word\nrm $X", "deny"),
+    ("cat <<\\EOF\nx\nEOF\nrm $X", "deny"),
+    ("cat <<EOF\n  EOF\nrm $X\nEOF", None),
+    ("echo $((1<<2))\nrm $X", "deny"),
+    ("(( n = 1 << 2 ))\nrm $X", "deny"),
+    ("x=$(rm $X)", "deny"),
+    ('echo "`rm $X`"', "deny"),
+    ("echo $'it\\'s'; rm $X", "deny"),
+    ("f() { rm -f \"$r/dirty\"; }", "deny"),
+    ("if rm $X; then :; fi", "deny"),
+    ("A=1 rm $X", "deny"),
+    ("\\rm $X", "deny"),
+    ("S=$(cd /x && pwd)", None),
+    # rm only mentioned
+    (STUB.format(TMP=TMP), None),
+    ("git commit -m \"$(cat <<'EOF'\nDon't stop on rm \"$X\".\n\nrm -rf $Y (\nEOF\n)\"", None),
+    ('git commit -m "guard: deny rm $X; rm ~"', None),
+    ("echo 'a; rm $X'", None),
+    # unparseable
+    ("rm 'x", "deny"),
+    ("ls\nrm -f $X 'oops", "deny"),
+    ('echo "$(ls"; rmdir /a', "deny"),
+    ("git rm 'x", None),
+    ("echo 'rm", None),
+    ('git commit -m "rm it', None),
     ("git status", None),
     ("ls " + WT, None),
 ]
@@ -121,8 +176,8 @@ class BashGuardTest(unittest.TestCase):
                 self.assertTrue(out["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_symlink_escape_passes(self):
-        d = "/private/tmp/claude-501/lnk-test-guard"
-        os.makedirs("/private/tmp/claude-501", exist_ok=True)
+        d = f"{CLAUDE_TMP}/lnk-test-guard"
+        os.makedirs(CLAUDE_TMP, exist_ok=True)
         if os.path.lexists(d):
             os.remove(d)
         os.symlink("/Users", d)
@@ -158,7 +213,7 @@ class BashGuardTest(unittest.TestCase):
         self.assertIsNone(run(json.dumps({"tool_name": "Read", "tool_input": {"command": "cd /x && ls"}})))
 
     def test_malformed_passes(self):
-        for s in ("not json", "", "{}", json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm 'x"}}),
+        for s in ("not json", "", "{}", json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls 'x"}}),
                   json.dumps({"tool_name": "Bash", "tool_input": {}})):
             self.assertIsNone(run(s), s)
 

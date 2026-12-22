@@ -37,6 +37,7 @@ full builds) go through `~/dotfiles/claude/tools/heavy-slot`, which queues them 
 In an agent it runs the job detached and returns within about 3 minutes: exit 75 means run the same command again to attach (never a different command in between). Subagents have no Monitor, and macOS has no `timeout`. Never
 write a `sleep` polling loop into a command; a repo script or tool that blocks in one foreground call is fine if it returns within that 3 minutes. Never `sed -i`: use Edit or python3.
 `rm` and `rmdir` take literal absolute paths, with a glob only in the last part, never your own working directory or a parent (a hook denies the rest, since Claude Code prompts for them even in bypass mode).
+Run `rm` as its own command, and leave temp files in the scratchpad alone instead of cleaning them up.
 Network probes and other clients that read stdin (`openssl s_client`, `nc`, `telnet`) always get
 `</dev/null` and a time limit, so they cannot outlive the session: prefix `perl -e 'alarm 20; exec @ARGV'`
 (works on macOS) or use the tool's own timeout flag. `</dev/null` is needed either way. The perl alarm
