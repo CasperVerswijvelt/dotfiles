@@ -62,7 +62,7 @@ class T(unittest.TestCase):
         g("init", "-b", "main")
         for m in ("M1 Task 1: a", "M1 Task 1 review fixes: b", "M1 Task 2: c", "docs"):
             g("commit", "--allow-empty", "-m", m)
-        self.assertEqual(retro.landed_tasks(d, 0, 4102444800), (2, 1))
+        self.assertEqual(retro.landed_tasks(d, 100000000, 4102444800), (2, 1))
 
     def test_render(self):
         self.assertIn("TOTAL", retro.render(self.r))
