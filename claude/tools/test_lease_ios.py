@@ -7,7 +7,7 @@ import tempfile
 import time
 import unittest
 
-from test_lease import FAKE_ADB, FAKE_EMULATOR
+from test_lease import isolate
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lease")
 
@@ -62,13 +62,12 @@ class IosLeaseTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = self.tmp.name
-        self.fake = os.path.join(root, "fake")
-        os.makedirs(self.fake)
+        self.fake = isolate(self, root)
         path = os.path.join(self.fake, "xcrun")
         with open(path, "w") as f:
             f.write(FAKE_XCRUN)
         os.chmod(path, 0o755)
-        self.env = dict(os.environ, PATH=self.fake + os.pathsep + os.environ["PATH"], FAKE_DIR=self.fake,
+        self.env = dict(os.environ,
                         LEASE_DIR=os.path.join(root, "state"), EMULATOR_LEASE_DIR=os.path.join(root, "old-e"),
                         ORB_LEASE_DIR=os.path.join(root, "old-o"), LEASE_MAX="1", LEASE_WAIT="5",
                         LEASE_POLL="0.05", EMULATOR_STOP_WAIT="1")
@@ -238,11 +237,6 @@ class IosLeaseTest(unittest.TestCase):
         self.assertIn("xcrun", r.stderr)
 
     def test_budget_android_and_ios(self):
-        for name, text in (("adb", FAKE_ADB), ("emulator", FAKE_EMULATOR)):
-            path = os.path.join(self.fake, name)
-            with open(path, "w") as f:
-                f.write(text)
-            os.chmod(path, 0o755)
         env = dict(LEASE_MAX="1")
         try:
             self.assertEqual(self.lease("android", "acquire", "a", "--avd", "pix", **env).returncode, 0)
