@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # List stale git worktrees of a repo, and remove the safe ones on request.
 # Usage: prune-worktrees.sh [repo] [--base REF] [--sizes] [--no-fetch] [--min-age-hours N]
-#                           [--apply <worktree-path>...]
+#                           [--apply [--dropped] <worktree-path>...]
 # Default is list only (it fetches origin unless --no-fetch). Never deletes an unmerged branch.
+# A worktree is removable once its HEAD is landed in the base. --dropped (with --apply) also
+# accepts pushed but unlanded work, for a branch that was given up.
 # --force is used only for a worktree with submodules that passed every check (see below).
 set -u
 # status must not refresh the index: that would bump the mtime we read as last activity.
@@ -14,6 +16,7 @@ SIZES=0
 FETCH=1
 MINAGE=24
 APPLY=0
+DROPPED=0
 PATHS=()
 if [ $# -gt 0 ]; then case "$1" in --*) ;; *) REPO="$1"; shift ;; esac; fi
 while [ $# -gt 0 ]; do
@@ -25,21 +28,31 @@ while [ $# -gt 0 ]; do
     --sizes) SIZES=1; shift ;;
     --no-fetch) FETCH=0; shift ;;
     --min-age-hours) MINAGE="${2:-}"; shift 2 ;;
-    --apply) APPLY=1; shift; while [ $# -gt 0 ]; do PATHS+=("$1"); shift; done ;;
-    *) echo "usage: $0 [repo] [--base REF] [--sizes] [--no-fetch] [--min-age-hours N] [--apply <worktree-path>...]" >&2; exit 2 ;;
+    --dropped) DROPPED=1; shift ;;
+    --apply)
+      APPLY=1; shift
+      while [ $# -gt 0 ]; do
+        if [ "$1" = --dropped ]; then DROPPED=1; else PATHS+=("$1"); fi
+        shift
+      done ;;
+    *) echo "usage: $0 [repo] [--base REF] [--sizes] [--no-fetch] [--min-age-hours N] [--apply [--dropped] <worktree-path>...]" >&2; exit 2 ;;
   esac
 done
+[ "$DROPPED" = 0 ] || [ "$APPLY" = 1 ] || { echo "--dropped needs --apply" >&2; exit 2; }
 
 REPO="$(cd -P "$REPO" 2>/dev/null && pwd -P)" || { echo "not a directory" >&2; exit 2; }
 g() { /usr/bin/git -C "$REPO" "$@"; }
 g rev-parse --git-dir >/dev/null 2>&1 || { echo "not a git repo: $REPO" >&2; exit 2; }
 
-[ "$FETCH" = 0 ] || GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' g fetch -q origin 2>/dev/null || echo "note: fetch failed, using local remote refs" >&2
+[ "$FETCH" = 0 ] || GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' g fetch -q --prune origin 2>/dev/null || echo "note: fetch failed, using local remote refs" >&2
 
 if [ -z "$BASE" ]; then
   BASE="$(g symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
   [ -n "$BASE" ] || BASE="origin/main"
 fi
+# Resolved once here: a ref like HEAD would mean something else inside each worktree.
+BASE_SHA="$(g rev-parse -q --verify "$BASE^{commit}" 2>/dev/null || true)"
+[ -n "$BASE_SHA" ] || echo "note: base $BASE not found, nothing counts as landed" >&2
 
 HERE="$(/usr/bin/git rev-parse --show-toplevel 2>/dev/null || true)"
 [ -n "$HERE" ] && HERE="$(cd -P "$HERE" && pwd -P)"
@@ -88,9 +101,21 @@ while IFS= read -r line; do
   esac
 done < <(g worktree list --porcelain; echo)
 
+# Is the HEAD of worktree $1 in the base? Sets ANCESTOR=1 when its commits are, else
+# succeeds too when merging it would not change the base (squash or rebase merge).
+# A conflict, an unknown base or a git without merge-tree --write-tree (< 2.38) means no.
+landed() {
+  local tree
+  ANCESTOR=0
+  [ -n "$BASE_SHA" ] || return 1
+  if /usr/bin/git -C "$1" merge-base --is-ancestor HEAD "$BASE_SHA" 2>/dev/null; then ANCESTOR=1; return 0; fi
+  tree="$(/usr/bin/git -C "$1" merge-tree --write-tree "$BASE_SHA" HEAD 2>/dev/null)" || return 1
+  [ "$tree" = "$(g rev-parse "$BASE_SHA^{tree}")" ]
+}
+
 # Sets VERDICT, REASON, LAST for worktree index $1.
 classify() {
-  local i="$1" p="${WT[$1]}" b="${BR[$1]}" gd ts t f out rp c
+  local i="$1" p="${WT[$1]}" b="${BR[$1]}" gd ts t f out rp c done_ unpushed
   VERDICT=keep; REASON=""; LAST="-"; SUB=0
   if [ ! -d "$p" ]; then
     if [ "${PR[$i]}" = 1 ]; then VERDICT=remove; REASON="directory missing"; else REASON="directory missing, not prunable"; fi
@@ -115,8 +140,14 @@ classify() {
   done
   out="$(/usr/bin/git -C "$p" status --porcelain 2>/dev/null | head -n 1)"
   if [ -n "$out" ]; then REASON="dirty"; return; fi
-  out="$(/usr/bin/git -C "$p" rev-list HEAD --not --remotes 2>/dev/null | head -n 1)"
-  if [ -n "$out" ]; then REASON="unpushed commits"; return; fi
+  done_=0; landed "$p" && done_=1
+  unpushed="$(/usr/bin/git -C "$p" rev-list HEAD --not --remotes 2>/dev/null | head -n 1)"
+  # Landed commits are safe in the base, and a branch keeps its own. A detached HEAD
+  # that only matches by content has nothing else holding its commits.
+  if [ -n "$unpushed" ] && { [ "$done_" = 0 ] || { [ -z "$b" ] && [ "$ANCESTOR" = 0 ]; }; }; then
+    REASON="unpushed commits"; return
+  fi
+  if [ "$done_" = 0 ] && [ "$DROPPED" = 0 ]; then REASON="not landed"; return; fi
   if /usr/bin/git -C "$p" submodule status --recursive 2>/dev/null | grep -q '^[^-]'; then
     SUB=1
     if ! /usr/bin/git -C "$p" submodule foreach --quiet --recursive \
@@ -128,7 +159,7 @@ classify() {
     REASON="recent (under ${MINAGE}h)"; return
   fi
   VERDICT=remove
-  REASON="clean, nothing unpushed"
+  if [ "$done_" = 1 ]; then REASON="clean, landed"; else REASON="clean, pushed, dropped"; fi
 }
 
 if [ "$APPLY" = 0 ]; then
