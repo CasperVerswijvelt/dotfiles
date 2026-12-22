@@ -12,6 +12,18 @@ import unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heavy-slot")
 
+# A holder's child: it creates $HELD_MARKER once it runs, so it has its slot. The marker path is in
+# the env to keep the logged cmd the same for every holder.
+HOLD = ("sh", "-c", 'touch "$HELD_MARKER"; exec sleep "$0"')
+
+
+def load_tool(name):
+    loader = importlib.machinery.SourceFileLoader(name, TOOL)
+    spec = importlib.util.spec_from_loader(name, loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
 
 class HeavySlotTest(unittest.TestCase):
     def setUp(self):
@@ -34,8 +46,16 @@ class HeavySlotTest(unittest.TestCase):
         return p
 
     def hold(self, secs="30"):
-        p = self.start("sleep", secs)
-        time.sleep(0.5)
+        """Start a holder and return once its child runs."""
+        marker = os.path.join(self.dir.name, f"held-{len(self.procs)}")
+        p = self.start(*HOLD, secs, HELD_MARKER=marker)
+        deadline = time.monotonic() + 20
+        while not os.path.exists(marker):
+            if p.poll() is not None:
+                self.fail(f"holder exited {p.returncode} before its child started: {p.stderr.read()}")
+            if time.monotonic() > deadline:
+                self.fail("holder's child did not start within 20 s")
+            time.sleep(0.05)
         return p
 
     def run_tool(self, *cmd, **env):
@@ -43,7 +63,7 @@ class HeavySlotTest(unittest.TestCase):
                               capture_output=True, text=True, timeout=20)
 
     def test_third_waits_then_starts(self):
-        a = self.hold("1.5")
+        a = self.hold("3")
         self.hold()
         c = self.start("echo", "ran", HEAVY_SLOT_WAIT="10")
         out, err = c.communicate(timeout=15)
@@ -212,7 +232,7 @@ class HeavySlotTest(unittest.TestCase):
         self.assertEqual(self.run_tool("echo", arg, HEAVY_SLOT_WAIT="0.5").returncode, 75)
 
     def test_short_takes_normal_slot_only_when_normal_queue_is_empty(self):
-        self.short("sleep 30")
+        self.short(" ".join((*HOLD, "30")))
         self.short("echo quick")
         self.hold()  # short, so it holds the only fast slot
         q = os.path.join(self.dir.name, "queue")
@@ -441,10 +461,7 @@ class MemoryCheckTest(unittest.TestCase):
     def test_low_memory_holds_waiter_until_ok(self):
         with tempfile.TemporaryDirectory() as d:
             os.environ["HEAVY_SLOT_DIR"] = d
-            loader = importlib.machinery.SourceFileLoader("heavy_slot_mod", TOOL)
-            spec = importlib.util.spec_from_loader("heavy_slot_mod", loader)
-            mod = importlib.util.module_from_spec(spec)
-            loader.exec_module(mod)
+            mod = load_tool("heavy_slot_mod")
             level = {"pct": 3}
             mod.free_pct = lambda: level["pct"]
             mod.MIN_FREE_PCT = 10
@@ -462,12 +479,45 @@ class MemoryCheckTest(unittest.TestCase):
     def test_failed_probe_counts_as_ok(self):
         with tempfile.TemporaryDirectory() as d:
             os.environ["HEAVY_SLOT_DIR"] = d
-            loader = importlib.machinery.SourceFileLoader("heavy_slot_mod2", TOOL)
-            spec = importlib.util.spec_from_loader("heavy_slot_mod2", loader)
-            mod = importlib.util.module_from_spec(spec)
-            loader.exec_module(mod)
+            mod = load_tool("heavy_slot_mod2")
             mod.free_pct = lambda: None
             self.assertTrue(mod.memory_ok())
+
+
+class ProvenShortTest(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_tool("heavy_slot_unit")
+        self.mod.FAST_MAX_S = 60.0
+
+    def rows(self, cmd, *secs):
+        return ["\t".join(["2026-01-01T00:00:00+00:00", "0.0", s, "0", "2", "host", "repo", cmd]) for s in secs]
+
+    def test_needs_3_successes(self):
+        self.assertFalse(self.mod.proven_short("c", self.rows("c", "1.0", "1.0")))
+        self.assertTrue(self.mod.proven_short("c", self.rows("c", "1.0", "1.0", "1.0")))
+
+    def test_only_the_last_5_successes_count(self):
+        self.assertFalse(self.mod.proven_short("c", self.rows("c", "61.0", *["1.0"] * 4)))
+        self.assertTrue(self.mod.proven_short("c", self.rows("c", "61.0", *["1.0"] * 5)))
+
+    def test_cmd_of_200_characters_is_not_short_even_with_matching_rows(self):
+        # A long worktree name: the cmd reaches the limit while the rows it matches stay below it.
+        stem = "c .claude/worktrees/"
+        rows = self.rows(stem + "a", "1.0", "1.0", "1.0")
+        self.assertTrue(self.mod.proven_short(stem.ljust(199, "n"), rows))
+        self.assertFalse(self.mod.proven_short(stem.ljust(200, "n"), rows))
+
+    def test_dead_pid_ticket_is_not_waiting(self):
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        with tempfile.TemporaryDirectory() as d:
+            self.mod.LOCK_DIR = d
+            q = os.path.join(d, "queue")
+            os.makedirs(q)
+            open(os.path.join(q, f"{1:010d}.{dead.pid}"), "w").close()
+            self.assertFalse(self.mod.normal_waiting())
+            open(os.path.join(q, f"{2:010d}.{os.getpid()}"), "w").close()
+            self.assertTrue(self.mod.normal_waiting())
 
 
 class DefaultSlotsTest(unittest.TestCase):
@@ -484,11 +534,11 @@ class DefaultSlotsTest(unittest.TestCase):
         self.addCleanup(os.environ.pop, "HEAVY_SLOTS", None)
         if old is not None:
             self.addCleanup(os.environ.__setitem__, "HEAVY_SLOTS", old)
-        loader = importlib.machinery.SourceFileLoader("heavy_slot_default", TOOL)
-        spec = importlib.util.spec_from_loader("heavy_slot_default", loader)
-        mod = importlib.util.module_from_spec(spec)
-        loader.exec_module(mod)
-        return mod.SLOTS
+        fast = os.environ.pop("HEAVY_FAST_SLOTS", None)
+        if fast is not None:
+            self.addCleanup(os.environ.__setitem__, "HEAVY_FAST_SLOTS", fast)
+        self.mod = load_tool("heavy_slot_default")
+        return self.mod.SLOTS
 
     def test_24gb_4_perf_cores_gives_2(self):
         self.assertEqual(self.load({"hw.memsize": 24 * 2**30, "hw.nperflevels": 2, "hw.perflevel0.name": "Performance",
@@ -501,6 +551,13 @@ class DefaultSlotsTest(unittest.TestCase):
             "hw.perflevel0.name": "Super", "hw.perflevel0.physicalcpu": 6,
             "hw.perflevel1.name": "Performance", "hw.perflevel1.physicalcpu": 6,
             "hw.perflevel2.name": "Efficiency", "hw.perflevel2.physicalcpu": 4}), 4)
+
+    def test_48gb_18_perf_cores_gives_6_and_2_fast(self):
+        self.assertEqual(self.load({
+            "hw.memsize": 48 * 2**30, "hw.nperflevels": 2,
+            "hw.perflevel0.name": "Super", "hw.perflevel0.physicalcpu": 6,
+            "hw.perflevel1.name": "Performance", "hw.perflevel1.physicalcpu": 12}), 6)
+        self.assertEqual(self.mod.FAST_SLOTS, 2)
 
     def test_perf_cores_skips_efficiency_level(self):
         import resources
