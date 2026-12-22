@@ -61,7 +61,7 @@ and what to turn off. `claude/scripts/tool-usage.py` counts MCP and skill calls 
 | Skills `my-*` and agents `my-*` | Gate and land scripts, git hooks |
 | Retro tools: `claude/tools/retro` (its logs live outside dotfiles: `~/.config/dotfiles/retro-log-dir` names the folder) | Plans, tracker or status file |
 | Contract template: `claude/contract-template.md` | Decisions log, review rubric |
-| Run cap: `claude/tools/heavy-slot` (heavy runs machine-wide, slots from RAM and performance cores, `HEAVY_SLOTS` overrides; detached job plus attach inside Claude Code) | Justfile calls to it |
+| Run cap: `claude/tools/heavy-slot` (heavy runs machine-wide, slots from RAM and performance cores, `HEAVY_SLOTS` overrides; extra fast slots, `HEAVY_FAST_SLOTS`, for commands whose logged runs are all short; detached job plus attach inside Claude Code) | Justfile calls to it |
 
 Nothing project-specific goes in dotfiles. A project without a contract is treated as
 `mature`.

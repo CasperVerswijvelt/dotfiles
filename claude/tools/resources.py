@@ -39,12 +39,12 @@ def perf_cores():
 
 
 def default_heavy_slots():
-    """max(1, min((ram_gb - 8) // 8, ceil(perf_cores / 3))); 2 when the probe fails.
+    """max(1, min((ram_gb - 6) // 7, ceil(perf_cores / 3))); 2 when the probe fails.
     Ceiling, not floor: a 4 performance-core 24 GB machine must get 2."""
     ram, cores = ram_gb(), perf_cores()
     if ram is None or cores is None:
         return 2
-    return max(1, min((ram - 8) // 8, (cores + 2) // 3))
+    return max(1, min((ram - 6) // 7, (cores + 2) // 3))
 
 
 def default_phone_max():
