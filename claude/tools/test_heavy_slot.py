@@ -16,7 +16,7 @@ TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heavy-slot")
 class HeavySlotTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.env = {k: v for k, v in os.environ.items() if k not in ("HEAVY_SLOT_HELD", "CLAUDECODE")}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("HEAVY_SLOT_HELD", "CLAUDECODE", "HEAVY_FAST_SLOTS", "HEAVY_FAST_MAX_S")}
         self.env.update(HEAVY_SLOT_DIR=self.dir.name, HEAVY_SLOTS="2", HEAVY_SLOT_POLL="0.2")
         self.procs = []
 
@@ -168,6 +168,66 @@ class HeavySlotTest(unittest.TestCase):
                            capture_output=True, timeout=20)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(len(self.rows()), 2)
+
+    def history(self, cmd, *runs):
+        """Append one runs.tsv row per (run_s, exit) pair."""
+        with open(os.path.join(self.dir.name, "runs.tsv"), "a") as f:
+            for run_s, rc in runs:
+                f.write("\t".join(["2026-01-01T00:00:00+00:00", "0.0", run_s, rc, "2", "host", "repo", cmd]) + "\n")
+
+    def short(self, cmd):
+        self.history(cmd, ("1.0", "0"), ("2.0", "0"), ("3.0", "0"))
+
+    def hold_normal(self):
+        self.hold()
+        self.hold()
+
+    def test_short_command_runs_while_normal_slots_are_held(self):
+        self.short("echo quick")
+        self.hold_normal()
+        r = self.run_tool("echo", "quick", HEAVY_SLOT_WAIT="2")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("quick", r.stdout)
+        self.assertEqual(self.run_tool("echo", "unknown", HEAVY_SLOT_WAIT="0.5").returncode, 75)
+
+    def test_slow_or_only_failed_history_is_not_short(self):
+        self.short("echo slow")
+        self.history("echo slow", ("61.0", "0"))
+        self.history("echo failed", ("1.0", "1"), ("1.0", "1"), ("1.0", "1"))
+        self.hold_normal()
+        for name in ("slow", "failed"):
+            with self.subTest(name):
+                self.assertEqual(self.run_tool("echo", name, HEAVY_SLOT_WAIT="0.5").returncode, 75)
+
+    def test_history_from_another_worktree_counts(self):
+        self.short("echo /r/.claude/worktrees/old-one/x")
+        self.hold_normal()
+        r = self.run_tool("echo", "/r/.claude/worktrees/new-one/x", HEAVY_SLOT_WAIT="2")
+        self.assertEqual(r.returncode, 0)
+
+    def test_command_of_200_characters_is_never_short(self):
+        arg = "x" * 195
+        self.short("echo " + arg)
+        self.hold_normal()
+        self.assertEqual(self.run_tool("echo", arg, HEAVY_SLOT_WAIT="0.5").returncode, 75)
+
+    def test_short_takes_normal_slot_only_when_normal_queue_is_empty(self):
+        self.short("sleep 30")
+        self.short("echo quick")
+        self.hold()  # short, so it holds the only fast slot
+        q = os.path.join(self.dir.name, "queue")
+        os.makedirs(q, exist_ok=True)
+        waiter = os.path.join(q, f"{0:010d}.{os.getpid()}")
+        open(waiter, "w").close()
+        self.assertEqual(self.run_tool("echo", "quick", HEAVY_SLOT_WAIT="0.5").returncode, 75)
+        os.unlink(waiter)
+        self.assertEqual(self.run_tool("echo", "quick", HEAVY_SLOT_WAIT="2").returncode, 0)
+
+    def test_zero_fast_slots_disables_the_lane(self):
+        self.short("echo quick")
+        self.hold_normal()
+        r = self.run_tool("echo", "quick", HEAVY_SLOT_WAIT="0.5", HEAVY_FAST_SLOTS="0")
+        self.assertEqual(r.returncode, 75)
 
 
 class DetachedTest(unittest.TestCase):
