@@ -2,7 +2,9 @@
 """PreToolUse hook on Bash: deny cd followed by more commands, allow rm on safe absolute paths.
 
 Also denies rm/rmdir targets Claude Code prompts for even in bypass mode (variables, relative
-paths, the working directory or a parent, mounted drives): a deny returns at once, a prompt blocks.
+paths, the working directory or a parent, mounted drives, /, its direct children, home, globs right
+under these, targets fed by xargs), also inside `bash -c`, eval and trap scripts: a deny returns at
+once, a prompt blocks.
 A safe rm mixed with other commands is denied too, so that it is retried alone and allowed, and so
 is an rm in a command this lexer cannot parse.
 
@@ -25,16 +27,33 @@ MNT_REASON = "rm on a mounted drive prompts even in bypass mode: ask Casper or u
 OWN_REASON = ("Run rm as its own plain command, with no other commands, redirects, escapes or parentheses "
               "(quote paths with spaces): it is then allowed without a prompt.")
 UNPARSED_REASON = "Could not parse this command and it runs rm: run rm as its own plain command."
-# rm in command position, for commands the lexer gives up on
-RM_WORD = re.compile(r"(?:^|[;&|\n(){`]|\b(?:do|then|else|sudo)\b)[ \t]*(?:\S*/)?(?:rm|rmdir)(?=[\s;&|)`]|$)")
+XARGS_REASON = ("xargs hides rm's targets: list literal absolute paths in a plain rm, or use "
+                "`find <dir> ... -delete`.")
+CRIT_REASON = ("rm on /, a top level folder, your home, or a glob right under one of these or your working "
+               "directory prompts even in bypass mode: name the files or a deeper folder.")
+# rm in command position, for commands the lexer gives up on. Linear: a path cannot run past the next anchor.
+RM_WORD = re.compile(r"(?:^|[;&|\n(){`]|\b(?:do|then|else|sudo)\b[ \t])[ \t]*(?:[^\s;&|(){`]*/)?(?:rm|rmdir)(?=[\s;&|)`]|$)")
 HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|([^\s;&|<>()]+))""")
 MOUNTS = ("/mnt", "/Volumes", "/media")
 FLAGS = re.compile(r"^-[rRfvdI]+$")
+SHELLS = ("bash", "sh", "zsh", "dash")
+# wrapper: (short options taking a value, long ones, operands before the command)
+WRAPPERS = {
+    "sudo": ("CDghpRrTtUu", ("--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host",
+                             "--other-user", "--prompt", "--role", "--type", "--user"), 0),
+    "timeout": ("ks", ("--kill-after", "--signal"), 1),
+    "nice": ("n", ("--adjustment",), 0),
+    "xargs": ("adEIJLnPRsS", ("--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars"), 0),
+}
+MAX_DEPTH = 3  # shell scripts nested in shell scripts
+MAX_SCRIPT_CHARS = 100_000  # parsed inner scripts, in total: bounds the work of nesting
 
 
 class Tok(str):
-    """A token. dyn: it held an unquoted or double-quoted $, backtick or leading ~."""
+    """A token. dyn: it held an unquoted or double-quoted $, backtick or leading ~.
+    raw: the word without its quoting, as a shell would read it when it is a script."""
     dyn = False
+    raw = ""
 
 
 def closing(cmd, i, quote):
@@ -46,14 +65,15 @@ def closing(cmd, i, quote):
     return i
 
 
-def arithmetic_end(cmd, i):
-    """Index after the (( ... )) whose first paren is at i, or None when it is not arithmetic."""
-    depth = 0
-    for j in range(i, len(cmd)):
-        depth += {"(": 1, ")": -1}.get(cmd[j], 0)
-        if depth == 0:
-            return j + 1 if cmd[j - 1] == ")" else None
-    return None
+def paren_pairs(cmd):
+    """Index of the closing paren for each matched opening one, ignoring quotes."""
+    pairs, opened = {}, []
+    for j, c in enumerate(cmd):
+        if c == "(":
+            opened.append(j)
+        elif c == ")" and opened:
+            pairs[opened.pop()] = j
+    return pairs
 
 
 def split(cmd):
@@ -67,14 +87,20 @@ def split(cmd):
     ok = True
     pending = []  # (delimiter, strip tabs) of heredocs waiting for the next newline
     n = len(cmd)
+    pairs = paren_pairs(cmd)
+
+    def arithmetic_end(i):
+        """Index after the (( ... )) whose first paren is at i, or None when it is not arithmetic."""
+        j = pairs.get(i)
+        return j + 1 if j and cmd[j - 1] == ")" else None
 
     def quoted(i):
         """Index of the double quote closing the one before i."""
         while i < n and cmd[i] != '"':
             if cmd[i] == "\\":
                 i += 2
-            elif cmd.startswith("$((", i) and arithmetic_end(cmd, i + 1):
-                i = arithmetic_end(cmd, i + 1)
+            elif cmd.startswith("$((", i) and arithmetic_end(i + 1):
+                i = arithmetic_end(i + 1)
             elif cmd.startswith("$(", i):
                 i = lex(i + 2, ")") + 1
             elif cmd[i] == "`":
@@ -103,15 +129,15 @@ def split(cmd):
         """Lex from i up to the unquoted close character (None: the end). Returns its index."""
         nonlocal ok
         out = segs if close is None else inner
-        toks, cur, has, dyn, depth = [], [], False, False, 0
+        toks, cur, raw, has, dyn, depth = [], [], [], False, False, 0
 
         def end_tok():
-            nonlocal cur, has, dyn
+            nonlocal cur, raw, has, dyn
             if has:
                 t = Tok("".join(cur))
-                t.dyn = dyn
+                t.dyn, t.raw = dyn, "".join(raw)
                 toks.append(t)
-            cur, has, dyn = [], False, False
+            cur, raw, has, dyn = [], [], False, False
 
         def end_seg():
             nonlocal toks
@@ -120,9 +146,10 @@ def split(cmd):
                 out.append(toks)
             toks = []
 
-        def opaque(text, is_dyn=True):
+        def opaque(text, source, is_dyn=True):
             nonlocal has, dyn, ok
             cur.append(text)
+            raw.append(source)
             has, dyn, ok = True, dyn or is_dyn, False
 
         while i < n:
@@ -135,7 +162,7 @@ def split(cmd):
                 i = n if j < 0 else j
                 continue
             if cmd.startswith("<<<", i):
-                opaque("<<<", False)
+                opaque("<<<", "<<<", False)
                 i += 3
                 continue
             if cmd.startswith("<<", i):
@@ -149,18 +176,21 @@ def split(cmd):
                     i = m.end()
                     continue
             if cmd.startswith("$((", i) or (cmd.startswith("((", i) and not has and not toks):
-                j = arithmetic_end(cmd, i + (c == "$"))
+                j = arithmetic_end(i + (c == "$"))
                 if j:
-                    opaque("(())", c == "$")
+                    opaque("(())", cmd[i:j], c == "$")
                     i = j
                     continue
-            if cmd.startswith("$(", i) or c == "`":
-                i = lex(i + 2, ")") + 1 if c == "$" else lex(i + 1, "`") + 1
-                opaque("$()")
+            if cmd.startswith(("$(", "<(", ">("), i) or c == "`":
+                j = lex(i + 1, "`") + 1 if c == "`" else lex(i + 2, ")") + 1
+                opaque("$()", cmd[i:j])
+                i = j
                 continue
             if cmd.startswith("$'", i):
                 j = closing(cmd, i + 2, "'")
-                opaque(cmd[i + 2:j].replace("*", "\0*"))
+                body = cmd[i + 2:j]
+                spaces = {"n": "\n", "t": "\t", "r": "\t", "v": "\t", "f": "\t"}
+                opaque(body.replace("*", "\0*"), re.sub(r"\\(.)", lambda m: spaces.get(m[1], m[1]), body))
                 i = j + 1
                 continue
             if c == "'":
@@ -168,6 +198,7 @@ def split(cmd):
                 if j < 0:
                     raise ValueError("unterminated quote")
                 cur.append(cmd[i + 1:j].replace("*", "\0*"))  # never glob-like when quoted: keep literal marker
+                raw.append(cmd[i + 1:j])
                 has, i = True, j + 1
                 continue
             if c == '"':
@@ -178,12 +209,13 @@ def split(cmd):
                 if "$" in body or "`" in body:
                     dyn = True
                 cur.append(body.replace("*", "\0*"))
+                raw.append(re.sub(r'\\([$`"\\\n])', lambda m: m[1].strip("\n"), body))
                 has, i = True, j + 1
                 continue
             if c == "\\":
                 escaped = cmd[i + 1:i + 2]
                 if escaped != "\n":  # else a line continuation: the word goes on
-                    opaque(escaped.replace("*", "\0*"), False)
+                    opaque(escaped.replace("*", "\0*"), escaped, False)
                 i += 2
                 continue
             if c in "$<>()":
@@ -202,6 +234,7 @@ def split(cmd):
                 i += 1
                 continue
             cur.append(c)
+            raw.append(c)
             has = True
             i += 1
         if close:
@@ -258,21 +291,81 @@ def safe_rm(seg):
 
 
 SHELL_WORDS = {"", "do", "then", "else", "elif", "if", "while", "until", "!"}
-KEYWORDS = SHELL_WORDS | {"sudo", "command", "env", "nohup", "time", "exec"}
+KEYWORDS = SHELL_WORDS | {"command", "env", "nohup", "time", "exec"}
+
+
+def after_options(seg, i, short, long):
+    """Index of the first operand at or after i. short and long name the options that take a value."""
+    while i < len(seg) and seg[i].startswith("-") and seg[i] != "-":  # a bare - is an operand
+        w = seg[i]
+        if w == "--":
+            return i + 1
+        k = next((k for k, c in enumerate(w[1:], 1) if c in short), None)
+        i += 2 if w in long or (w[1] != "-" and k == len(w) - 1) else 1
+    return i
+
+
+def after_perl_exec(seg, i):
+    """Index of the command that `perl -e '...; exec @ARGV'` at i runs (the time limit prefix), or None."""
+    while i + 2 < len(seg) and seg[i + 1].startswith("-"):
+        i += 1
+        if re.fullmatch(r"-\w*e", seg[i]):
+            if "exec @ARGV" not in seg[i + 1].raw:
+                return None
+            return i + 3 if seg[i + 2:i + 3] == ["--"] else i + 2
+    return None
 
 
 def command_index(seg):
-    """Index of the command word in a segment, after shell keywords and wrappers, or None."""
-    after_env = False
-    for i, w in enumerate(seg):
-        w = str(w).lstrip("({")
-        if w in KEYWORDS or w.endswith("()"):  # f() { rm
+    """Index of the command word in a segment, after keywords, patterns and wrappers, or None."""
+    i, after_env = 0, False
+    if seg[:1] == ["case"] and "in" in seg:
+        i = next((k + 1 for k in range(seg.index("in") + 1, len(seg)) if seg[k].endswith(")")), 0)
+    elif seg and re.fullmatch(r"\(?[^()]*\)", seg[0]):  # a later case pattern: b) rm
+        i = 1
+    while i < len(seg):
+        w = str(seg[i]).lstrip("({")
+        name = os.path.basename(w)
+        if name in WRAPPERS:
+            short, long, operands = WRAPPERS[name]
+            i = after_options(seg, i + 1, short, long) + operands
+            continue
+        if name == "perl" and (k := after_perl_exec(seg, i)):
+            i = k
+        elif seg[i + 1:i + 2] == ["()"]:  # f () {
+            i += 2
+        elif w in KEYWORDS or w.endswith(("()", "(){")):  # f() { rm
             after_env = after_env or w == "env"
-            continue
-        if re.match(r"^\w+=", w) or (after_env and w.startswith("-")):
-            continue
-        return i
+            i += 1
+        elif re.match(r"^\w+=", w) or (after_env and w.startswith("-")):
+            i += 1
+        else:
+            return i
     return None
+
+
+def command_name(seg, i):
+    return os.path.basename(str(seg[i]).lstrip("({"))
+
+
+def inner_scripts(seg):
+    """Scripts this segment hands to a local shell: sh -c, eval, trap."""
+    i = command_index(seg)
+    if i is None:
+        return []
+    name, args = command_name(seg, i), seg[i + 1:]
+    if name == "eval":
+        return [" ".join(a.raw for a in args)] if args else []
+    if name == "trap":
+        k = after_options(args, 0, "", ())
+        return [a.raw for a in args[k:k + 1] if a != "-"]
+    if name in SHELLS:
+        command, k = False, 0
+        while k < len(args) and args[k][:1] in ("-", "+"):
+            command = command or re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", args[k]) is not None
+            k += 2 if args[k] in ("--rcfile", "--init-file") or re.fullmatch(r"[-+][a-zA-Z]*[oO]", args[k]) else 1
+        return [a.raw for a in args[k:k + 1]] if command else []
+    return []
 
 
 def allowed_alone(seg):
@@ -292,7 +385,7 @@ def allowed_alone(seg):
 def rm_targets(seg):
     """Targets of an rm/rmdir command segment, or None when the segment is another command."""
     i = command_index(seg)
-    if i is None or os.path.basename(str(seg[i]).lstrip("({")) not in ("rm", "rmdir"):
+    if i is None or command_name(seg, i) not in ("rm", "rmdir"):
         return None
     out, opts, skip = [], True, False
     for a in seg[i + 1:]:
@@ -309,6 +402,25 @@ def rm_targets(seg):
     return out
 
 
+def unprivate(path):
+    """On macOS /tmp, /etc and /var are links into /private."""
+    return re.sub(r"^/private(?=/(?:tmp|etc|var)(?:/|$))", "", path)
+
+
+def critical(path, cwd, glob):
+    """True for /, its direct children and home, or a glob right under one of those, cwd or a parent."""
+    home = os.path.expanduser("~")
+    if not glob:
+        return os.path.dirname(unprivate(path)) == "/" or path == home
+    parent = os.path.dirname(path)
+    for d in (parent, os.path.realpath(parent)):
+        if os.path.dirname(unprivate(d)) == "/" or d == home:
+            return True
+        if cwd and any((c.rstrip("/") + "/").startswith(d + "/") for c in (cwd, os.path.realpath(cwd))):
+            return True
+    return False
+
+
 def rm_denial(t, cwd):
     """Reason to deny one rm target, or None."""
     if t.dyn:
@@ -321,13 +433,48 @@ def rm_denial(t, cwd):
             if a == "/" or b == a or b.startswith(a + "/"):
                 return CWD_REASON
     if p.startswith("/"):
-        norm = os.path.normpath(p)
+        norm = "/" + os.path.normpath(p).lstrip("/")
         if any(norm == m or norm.startswith(m + "/") for m in MOUNTS):
             return MNT_REASON
+        if critical(norm, cwd, re.search(r"(?<!\0)[*?\[]", os.path.basename(t)) is not None):
+            return CRIT_REASON
     parts = p.split("/")
     if not p.startswith("/") or any(c in x for x in parts[:-1] for c in "*?["):
         return REL_REASON
     return None
+
+
+def denial(segs, cwd, budget, depth=0):
+    """Reason to deny an rm in these segments or in the scripts they run, or None.
+
+    budget: [characters of inner script still to parse].
+    """
+    for s in segs:
+        targets = rm_targets(s)
+        if targets is not None and "xargs" in map(os.path.basename, s[:command_index(s)]):
+            return XARGS_REASON
+        for t in targets or []:
+            reason = rm_denial(t, cwd)
+            if reason:
+                return reason
+        for script in inner_scripts(s):
+            reason = script_denial(script, cwd, budget, depth + 1)
+            if reason:
+                return reason
+    return None
+
+
+def script_denial(script, cwd, budget, depth):
+    if depth > MAX_DEPTH:  # not looked into: any mention of rm counts
+        return UNPARSED_REASON if re.search(r"\brm(dir)?\b", script) else None
+    budget[0] -= len(script)
+    try:
+        if budget[0] < 0:
+            raise ValueError("too much to parse")
+        segs, _, inner = split(script)
+    except Exception:
+        return UNPARSED_REASON if RM_WORD.search(script) else None
+    return denial(segs + inner, cwd, budget, depth)
 
 
 def decide(data):
@@ -345,11 +492,9 @@ def decide(data):
         if s[0] in ("cd", "pushd") and i < len(segs) - 1:
             return "deny", CD_REASON
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
-    for s in segs + inner:
-        for t in rm_targets(s) or []:
-            reason = rm_denial(t, cwd)
-            if reason:
-                return "deny", reason
+    reason = denial(segs + inner, cwd, [MAX_SCRIPT_CHARS])
+    if reason:
+        return "deny", reason
     if ok and segs and all(safe_rm(s) for s in segs):
         return "allow", "rm on absolute paths inside a worktree or the claude tmp dir"
     if any(allowed_alone(s) for s in segs + inner):
