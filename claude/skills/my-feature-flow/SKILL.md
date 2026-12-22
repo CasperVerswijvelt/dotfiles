@@ -33,7 +33,7 @@ Agent descriptions follow the rule in `my-orchestrator`.
   to an open one without that grade. Casper merges, unless the contract's merge policy lets the
   agent merge (that includes pushing the base).
 - A worktree you create (`git worktree add`, or an agent isolation worktree) you remove
-  once its work is merged into its target or pushed and reported (`git worktree remove`,
+  once its work is merged into its target or its branch is dropped (`git worktree remove`,
   never `--force`). Never remove one holding uncommitted or unpushed work. Leftovers: the
   `my-worktree-cleanup` skill.
 - A plan file is deleted once implemented, in the change that implements it (the last
