@@ -288,6 +288,9 @@ BROAD_CASES = [
     ("cat <<\\EOF\n${(f)x}\nEOF", None),
     ('cat <<"EOF"\n${(f)x}\nEOF', None),
     ("cat <<EOF\n\\${(f)x} $${(w)}\nEOF", None),
+    ('echo "$(( ${(c)#x} + 1 ))"', "deny"),
+    ('cat <<E"O"F\n${(f)x}\nEOF', None),
+    ('cat <<E"O"F\nx\nEOF\necho ${(f)D}', "deny"),
     # a container rm next to a live sh -c script prompts
     ("docker rm -f c; docker exec d sh -c 'ls >/x'", "deny"),
     ("D=/usr/local/bin/docker; $D rm -fv c >/dev/null; $D exec d sh -c 'echo $? > /x'", "deny"),
@@ -318,6 +321,7 @@ SLOW = [
     # over the inner script budget: the unparsed rule
     ("bash -c '" + ":;" * 60_000 + "rm $X'", "deny"),
     ("bash -c '" + ":;" * 60_000 + "ls'", None),
+    ("docker rm c; x " + "sh -o " * 20_000, None),
 ]
 
 

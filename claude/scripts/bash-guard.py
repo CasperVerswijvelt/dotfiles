@@ -43,10 +43,12 @@ ZSH_REASON = ('Claude Code prompts for zsh expansion flags like ${(f)x} even in 
 FLAGGED = re.compile(r"\\.|\$\$|(\$\{\()")  # group 1: ${( that is not escaped and not after $$
 # rm in command position, for commands the lexer gives up on. Linear: a path cannot run past the next anchor.
 RM_WORD = re.compile(r"(?:^|[;&|\n(){`]|\b(?:do|then|else|sudo)\b[ \t])[ \t]*(?:[^\s;&|(){`]*/)?(?:rm|rmdir)(?=[\s;&|)`]|$)")
-HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|([^\s;&|<>()]+))""")
+HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)""")  # the delimiter word
+QUOTING = re.compile(r"""'([^']*)'|"([^"]*)"|\\(.)""")
 MOUNTS = ("/mnt", "/Volumes", "/media")
 FLAGS = re.compile(r"^-[rRfvdI]+$")
 SHELLS = ("bash", "sh", "zsh", "dash")
+SHELL_C = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*")
 # wrapper: (short options taking a value, long ones, operands before the command)
 WRAPPERS = {
     "sudo": ("CDghpRrTtUu", ("--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host",
@@ -118,7 +120,9 @@ def split(cmd, flagged=None):
                 continue
             flag(i, i + 3, True)
             if cmd.startswith("$((", i) and arithmetic_end(i + 1):
-                i = arithmetic_end(i + 1)
+                j = arithmetic_end(i + 1)
+                flag(i, j, True)
+                i = j
             elif cmd.startswith("$(", i):
                 i = lex(i + 2, ")") + 1
             elif cmd[i] == "`":
@@ -188,9 +192,9 @@ def split(cmd, flagged=None):
             if cmd.startswith("<<", i):
                 m = HEREDOC.match(cmd, i)
                 if m:
-                    dash, single, double, plain = m.groups()
-                    delim = plain.replace("\\", "") if plain is not None else single if single is not None else double
-                    pending.append((delim, bool(dash), plain is not None and "\\" not in plain))
+                    dash, word = m.groups()
+                    delim = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", word)
+                    pending.append((delim, bool(dash), not QUOTING.search(word)))  # any quoting: no expansion
                     ok = False
                     end_tok()
                     i = m.end()
@@ -370,6 +374,11 @@ def command_name(seg, i):
     return os.path.basename(str(seg[i]).lstrip("({"))
 
 
+def takes_value(option):
+    """True for a shell option whose value is the next word."""
+    return option in ("--rcfile", "--init-file") or re.fullmatch(r"[-+][a-zA-Z]*[oO]", option) is not None
+
+
 def inner_scripts(seg):
     """Scripts this segment hands to a local shell: sh -c, eval, trap."""
     i = command_index(seg)
@@ -384,8 +393,8 @@ def inner_scripts(seg):
     if name in SHELLS:
         command, k = False, 0
         while k < len(args) and args[k][:1] in ("-", "+"):
-            command = command or re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", args[k]) is not None
-            k += 2 if args[k] in ("--rcfile", "--init-file") or re.fullmatch(r"[-+][a-zA-Z]*[oO]", args[k]) else 1
+            command = command or SHELL_C.fullmatch(args[k]) is not None
+            k += 2 if takes_value(args[k]) else 1
         return [a.raw for a in args[k:k + 1]] if command else []
     return []
 
@@ -502,10 +511,12 @@ def script_denial(script, cwd, budget, depth):
 # ---------------------------------------------------------------------------------------------
 # BROAD RULES (2026-12-23)
 # These deny some commands that would run fine, on purpose: a retry costs seconds, a prompt
-# stalls a session. Unneeded denies in a replay of 16655 recorded unprompted commands:
+# stalls a session. Unneeded denies among 16655 Bash commands of 4 days that ran unprompted
+# (prompts taken from the bridge logs):
 #   container rm next to a sh -c script: 17
 #   ${( in double quotes or an unquoted-delimiter heredoc (ZSH_REASON): 0
-# To go back to the narrow behaviour, remove this section and the broad_denial call in decide().
+# To go back to the narrow behaviour, remove this section, the broad_denial call in decide(), the
+# docstring's sentence on the broad rules and the `docker rm` half of the sentence in CLAUDE.md.
 # ---------------------------------------------------------------------------------------------
 SHELL_C_REASON = ("Claude Code prompts for a container rm next to a sh -c script: run the rm as its own command, "
                   "and put the script in a file that is copied or mounted in (`docker exec c sh /x.sh`).")
@@ -516,7 +527,18 @@ CONTAINER_RM = re.compile(r"(?:\bdocker|\$\{?\w+\}?\"?)(?: (?:compose(?: -[fp] \
 
 def runs_shell_c(seg):
     """True when a word of this segment starts a `sh -c` script, also behind docker exec."""
-    return any(os.path.basename(w) in SHELLS and inner_scripts(seg[k:]) for k, w in enumerate(seg))
+    shell = command = value = False
+    for w in seg:  # one pass, the options read as in inner_scripts
+        if value:
+            value = False
+        elif shell and w[:1] in ("-", "+"):
+            command = command or SHELL_C.fullmatch(w) is not None
+            value = takes_value(w)
+        elif command:
+            return True
+        else:
+            shell = os.path.basename(w) in SHELLS
+    return False
 
 
 def broad_denial(cmd, segs, flagged):
