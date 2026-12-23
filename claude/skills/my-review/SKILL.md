@@ -25,8 +25,8 @@ or security, or at milestone close: correctness and architecture only, and no ju
 there are no blockers or majors; the grade then follows from the minor count. A UI-only plan
 gets no closing review. Every plan with several tasks that adds or changes behaviour, UI-only too,
 gets the zoom-out (`my-repo-audit`) over the whole branch before landing, only for rules the branch
-adds a case to (older ones are follow-ups), by the closing review's architecture reviewer, else one
-Opus `my-reviewer`. Its findings count in the branch's grade and follow Rounds.
+adds a case to (older ones are follow-ups), by the closing review's architecture reviewer (then on Opus), else one
+`my-reviewer` on Opus. Its findings count in the branch's grade and follow Rounds.
 Reviewers read code and, when given, the before/after pair, not a full capture folder or the author's notes.
 
 No review for a clean merge of the base into a branch (no conflict resolved by hand) or a dependency pin bump (a consumer bumping a pinned dependency version, not the release version bump); the full gate before the PR still runs. A merge with hand-resolved conflicts is reviewed.

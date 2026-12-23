@@ -146,7 +146,7 @@ archive the session on claude.ai and delete its worktree. Closing a session is C
 (archive on claude.ai).
 
 **Milestone close** (the contract's milestone, or Casper's call) is the heavy one: the
-contract's full gate once, in the step that merges to the base; the full status rewrite;
+contract's full gate once, when the branch lands, before the PR, MR or merge; the full status rewrite;
 a review over the whole milestone per `my-review`. A plan that touched sync, data or
 security also gets a closing review at its own close; other plans get none (the zoom-out review in `my-review` is separate).
 
