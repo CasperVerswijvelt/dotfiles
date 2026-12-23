@@ -44,7 +44,7 @@ Network probes and other clients that read stdin (`openssl s_client`, `nc`, `tel
 only covers the command it execs directly, not a pipeline or a `bash -c` wrapper.
 
 Use absolute paths and never `cd` outside your worktree (a hook rejects `cd` chained with other commands). Build paths without a nested `$(git ...)`,
-and quote globs.
+and quote globs. No zsh expansion flags (`${(f)x}`): a hook denies them.
 
 Delete build caches (`target`, `node_modules`, `build` and the like) only for a branch that is landed or dropped, or when disk space is really short: check first (under 30 GB free), and delete finished branches' caches first. Never delete the cache of a branch or worktree an agent still works in. Do follow-up work on a branch in its existing worktree, not a new one, and keep build flags and profiles the same between runs there, since both force a cold build.
 

@@ -8,6 +8,9 @@ once, a prompt blocks.
 A safe rm mixed with other commands is denied too, so that it is retried alone and allowed, and so
 is an rm in a command this lexer cannot parse.
 
+Also denies, with or without rm, a live unquoted zsh expansion with flags (`${(f)x}`), which
+Claude Code prompts for too.
+
 Everything else passes through (no output) so the normal permission flow applies.
 """
 import json
@@ -31,6 +34,8 @@ XARGS_REASON = ("xargs hides rm's targets: list literal absolute paths in a plai
                 "`find <dir> ... -delete`.")
 CRIT_REASON = ("rm on /, a top level folder, your home, or a glob right under one of these or your working "
                "directory prompts even in bypass mode: name the files or a deeper folder.")
+ZSH_REASON = ('Claude Code prompts for zsh expansion flags like ${(f)x} even in bypass mode: use '
+              'portable shell, e.g. `while IFS= read -r x; do ...; done <<< "$D"`.')
 # rm in command position, for commands the lexer gives up on. Linear: a path cannot run past the next anchor.
 RM_WORD = re.compile(r"(?:^|[;&|\n(){`]|\b(?:do|then|else|sudo)\b[ \t])[ \t]*(?:[^\s;&|(){`]*/)?(?:rm|rmdir)(?=[\s;&|)`]|$)")
 HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|([^\s;&|<>()]+))""")
@@ -76,12 +81,13 @@ def paren_pairs(cmd):
     return pairs
 
 
-def split(cmd):
+def split(cmd, flagged=None):
     """Split into (segments, ok, inner). A segment is a list of Tok tokens (str with a dyn flag).
 
     Splits on unquoted ; & | newline. inner holds the segments inside $( ) and backticks. ok is
     False when the command uses redirects, substitutions, variables or anything this lexer does
     not model. Comments and heredoc bodies are skipped. Raises ValueError when it cannot parse.
+    flagged, when given, gets the position of each unquoted `${(`.
     """
     segs, inner = [], []
     ok = True
@@ -221,6 +227,8 @@ def split(cmd):
             if c in "$<>()":
                 ok = False
                 depth += {"(": 1, ")": -1}.get(c, 0)
+            if flagged is not None and cmd.startswith("${(", i):
+                flagged.append(i)
             if c == "$" or (c == "~" and not has):
                 dyn = True
             if c in ";&|\n":
@@ -484,13 +492,16 @@ def decide(data):
     cmd = (data.get("tool_input") or {}).get("command")
     if not isinstance(cmd, str):
         return None
+    flagged = []
     try:
-        segs, ok, inner = split(cmd)
+        segs, ok, inner = split(cmd, flagged)
     except Exception:
         return ("deny", UNPARSED_REASON) if RM_WORD.search(cmd) else None
     for i, s in enumerate(segs):
         if s[0] in ("cd", "pushd") and i < len(segs) - 1:
             return "deny", CD_REASON
+    if flagged:
+        return "deny", ZSH_REASON
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
     reason = denial(segs + inner, cwd, [MAX_SCRIPT_CHARS])
     if reason:

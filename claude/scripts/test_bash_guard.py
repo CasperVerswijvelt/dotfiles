@@ -254,6 +254,25 @@ CASES = [
     ("bash --init-file f -c 'rm $X'", "deny"),
     ("bash -c $'\\trm $X'", "deny"),
     ("bash -c $'rm\\t$X'", "deny"),
+    # live zsh expansion flags prompt even without an rm
+    ('for d in ${(f)D}; do grep x "$d"; done', "deny"),
+    ("tool --apply ${(f)L} 2>&1 | tail", "deny"),
+    ('A=(); for h in ${(f)H}; do A+=("$h"); done', "deny"),
+    ("ns=(${(k)ref})", "deny"),
+    ('echo "$(print ${(f)D})"', "deny"),
+    ("x=$(print ${(f)D})", "deny"),
+    ("echo ${x:-${(f)y}}", "deny"),
+    ("cat <<'EOF'\nx\nEOF\necho ${(f)D}", "deny"),
+    ("cat > a.dart <<'EOF'\nprint('${(await x).y}');\nEOF", None),
+    ("cat <<EOF\n${(f)x}\nEOF", None),
+    ("echo '${(f)D}'", None),
+    ("python3 -c 'print(\"${(a)}\")'", None),
+    ("ls  # ${(f)D}", None),
+    ('echo "${(f)D}"', None),
+    ("echo \\${\\(f\\)D}", None),
+    ("echo $'${(f)D}'", None),
+    ("zsh -c 'print ${(f)D}'", None),
+    ('echo ${x} ${x:-y} ${#a[@]} "${a[@]}" $(ls) ${${x}#y}; a=(b c); echo ${a[1]}', None),
 ]
 
 spec = importlib.util.spec_from_file_location("bash_guard", HOOK)
