@@ -22,7 +22,7 @@ subagents do the work.
 - **Product questions and lasting technical choices go up** to the feature session that started you (the lasting choices
   in CLAUDE.md), batched, each with a recommendation and what it changes for Casper. A
   product question: take the smallest reversible default with its cost, log it in the plan
-  file, continue. A lasting choice: no default; the task that needs it and its dependents
+  file, continue. A lasting choice, or a rule `my-review` Rounds sends to him: no default; the task that needs it and its dependents
   pause, all other work continues. Once every remaining step waits on Casper (a question,
   a preview verdict), stop and report. Never stay alive waiting on Casper: the feature session resumes
   with a fresh orchestrator that reads the plan file.

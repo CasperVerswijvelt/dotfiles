@@ -20,7 +20,7 @@ flight is re-found.
 ## 2. Audit
 
 One `my-reviewer` per specialty, in parallel, blind to each other: correctness, state and
-concurrency, architecture, over-engineering and dead code (including leanness: features or
+concurrency, architecture, dead code and leanness (features or
 options tacked on that complicate the UI, UX or code), code quality and resource leaks, UI
 and responsive layout (including static performance: unneeded rebuilds, heavy visual
 components, expensive work in build), copy and accessibility, docs against code, security
@@ -40,9 +40,8 @@ architecture reviewer (they duplicated each other).
 **Zoom-out**, always, at every scope: one more `my-reviewer` beside the specialties. It lists
 the rules and decisions behind the code and, per rule, the special cases, exceptions, retries,
 stored flags and past fixes (git log) it caused. When one rule caused three or more, the finding is
-the rule, not the cases. Propose a simpler or more consistent one, also when the rule is
-Casper's own decision: consistent behaviour beats exactly the desired behaviour that needs
-many cases. It also questions the whole system for overengineering and, at stage `mvp` (the
+the rule, not the cases. Propose a simpler or more consistent one (`CLAUDE.md`, Rules and
+decisions), also when the rule is Casper's own decision. It also questions the whole system for overengineering and, at stage `mvp` (the
 contract's Stage line), asks "what would we delete for the actual user count": architecture
 weight, dead code, features not worth their upkeep.
 Every simplification, from any auditor, states evidence (`file:line`), the smallest version of
@@ -65,14 +64,15 @@ a human to settle, the smallest fix and the files it touches.
 
 ## 4. Plan
 
-One `my-reviewer` merges duplicates, groups the kept findings by the rule that causes
-them, and only then plans fixes: a fix that adds a special case only when no simpler rule
-covers it. A rare case found only by reading code, that nobody reported, loses no data and
-is no security risk, is listed in one line as accepted, whatever its severity: not fixed,
-not filed. The fixes go into PRs: one theme each, reviewable in one sitting, every PR off the
-base and independent of the others (no stacking; a feature audit plans tasks on its branch
-instead). Per PR: title, why, files, screenshots yes/no, overlap with an open PR,
-risk, technical cost (low, medium, high: lines and complexity added or removed, upkeep).
+One `my-reviewer` merges duplicates, groups the kept findings by the rule that causes them, and only
+then plans fixes: a fix that adds a special case only when no simpler rule covers it; a data loss or
+security bug under such a rule is still planned now. A state found only by reading code, unreported
+and needing an unlikely combination of events, is accepted: not fixed or filed, listed to Casper in
+one folded block to pull from, no question per item. Never accept data loss, a security risk, a
+wrong result, a crash, a hang or a lockout. The fixes go into PRs: one theme each, reviewable in one
+sitting, every PR off the base and independent of the others (no stacking; a feature audit plans
+tasks on its branch instead). Per PR: title, why, files, screenshots yes/no, overlap with an open
+PR, risk, technical cost (low, medium, high: lines and complexity added or removed, upkeep).
 Only findings about stored data, sync, data loss and security are planned into PRs. Every
 other finding goes into one list Casper picks from (a Needs you item), and is not executed
 by default. A finding whose fix costs high (the cost rule in `CLAUDE.md`), any UX-walk friction and
@@ -96,15 +96,14 @@ Every audit, the planner also produces:
 ## 5. Present
 
 Counts (reported, kept, accepted, needs a human, rejected), the flow map, the exceptions table, the
-proposed rules, the PR table, the merge order, then
-the decisions. More than about 8 items to decide: one private interactive page, instead of a
-chat list or `my-open-items`. Per item: what changes for him, the recommended choice marked,
-a one-line reason (always when it is not "merge"), room for feedback (a note without a choice
-is a valid answer), before and after pictures folded; answered items fold away. Fewer: Needs
-you items (`my-open-items`). A recommendation to drop or close something is first checked
-against the decisions log and names the decision it goes against. Spot-check two kept
-findings first.
+proposed rules, the PR table, the merge order, then the decisions. More than about 8 items to
+decide: one private interactive page, instead of a chat list or `my-open-items`. Per item: what
+changes for him, the recommended choice marked, a one-line reason (always when it is not "merge"),
+room for feedback (a note without a choice is a valid answer), before and after pictures folded;
+answered items fold away. Fewer: Needs you items (`my-open-items`). A recommendation to drop or
+close something is first checked against the decisions log and names the decision it goes against.
+Spot-check two kept findings first.
 
 Afterwards the planned PRs and the findings Casper picked run as plans through
-`my-feature-flow`. A plan entry and its decisions are the input. After a cut is made, audit
-the result once: no further bug-hunting rounds on the same code.
+`my-feature-flow`. A plan entry and its decisions are the input. After a simplification lands,
+audit the result once: no further bug-hunting rounds on the same code.

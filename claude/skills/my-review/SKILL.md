@@ -31,8 +31,9 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
 1. **Areas**, in parallel, one `my-reviewer` each, blind to each other:
    - **correctness**: logic, state, async, error paths, data loss, trust boundaries.
    - **architecture**: layering, reuse of existing helpers, over-engineering, dead code.
-     Would a simpler or existing rule make added special cases unnecessary? Name it and what
-     a user would lose: a case it covers is a finding by the severities below, not taste.
+     A special case that a simpler or existing rule makes unnecessary is a finding, not taste
+     (scenario: the case and that rule): major if duplicated or unasked complexity (Severity),
+     else minor. A rule that changes a recorded decision or costs a user something is "Ask Casper", unfixed.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
      Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
@@ -107,7 +108,7 @@ Skip the round-2 verifier when the fix wave touched only minors or docs (12 such
 
 A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules).
 
-Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision. When a fix wave or round 2 brings another edge case of the same rule, stop patching, also where the above allows another fix: report the rule and its simpler alternative as "Ask Casper".
+Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision. When a fix wave or round 2 brings another edge case of the same rule, even a minor one, stop patching, also where the above allows another fix, and report the rule with its simpler alternative. A rule Casper decided or a user sees is "Ask Casper": that task pauses, others go on. For a local technical rule the agent picks the simpler one itself.
 
 ## Report
 
