@@ -24,8 +24,9 @@ change, a security-relevant change or a new screen. Closing review (wins over th
 or security, or at milestone close: correctness and architecture only, and no judge when
 there are no blockers or majors; the grade then follows from the minor count. A UI-only plan
 gets no closing review. Every plan with several tasks that adds or changes behaviour, UI-only too,
-gets one Opus `my-reviewer` over the whole branch before landing, for the zoom-out only
-(`my-repo-audit`, findings as in architecture below). A single-task change gets no such review.
+gets the zoom-out (`my-repo-audit`) over the whole branch before landing, only for rules the branch
+adds a case to (older ones are follow-ups), by the closing review's architecture reviewer, else one
+Opus `my-reviewer`. Its findings count in the branch's grade and follow Rounds.
 Reviewers read code and, when given, the before/after pair, not a full capture folder or the author's notes.
 
 No review for a clean merge of the base into a branch (no conflict resolved by hand) or a dependency pin bump (a consumer bumping a pinned dependency version, not the release version bump); the full gate before the PR still runs. A merge with hand-resolved conflicts is reviewed.
@@ -36,9 +37,12 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
      A special case that a simpler or existing rule makes unnecessary is a finding, not taste
      (scenario: the case and that rule): major if duplicated or unasked complexity (Severity),
      else minor. A rule that changes a recorded decision or costs a user something is "Ask Casper", unfixed.
-     For an added special case, exception, retry or stored flag, look up its rule in git log and
-     the decisions log. Third or later for that rule, counting earlier changes (an exception to
-     "caused by this change"): the rule is the finding, a major, handled as Rounds says for a rule.
+     For an added special case, exception, retry or stored flag, look up its rule: one `git log`
+     search (`-S` or `-L`) in the touched files and one grep of the decisions log. Third or later
+     for that rule, counting earlier changes (an exception to "caused by this change"), and a
+     simpler rule covering the cases can be named: the rule is the finding, a major, handled as
+     Rounds says. None can: one uncounted report line. A rule Casper keeps closes it: logged, not
+     filed, and not raised again for the same reason.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
      Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
