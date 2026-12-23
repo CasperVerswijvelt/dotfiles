@@ -43,7 +43,7 @@ flowchart TD
 | `continue` | Not a trigger in this repo. A project's contract or tracker may define it. A session that is told to continue reads the project's tracker and plans folder (a plan still there is not yet implemented) and resumes. |
 | `audit` | Triggers `my-repo-audit` when I ask for an audit or health check. Plan and decisions only, no code. |
 | `retro` | Triggers `my-retro` (also "why was that slow or expensive"). Gives an HTML page from the transcripts. |
-| `go over open items` | Triggers `my-open-items` (also `/my-open-items`, "what needs me"). One question at a time. |
+| `go over open items` | Triggers `my-open-items` (also `/my-open-items`, "what needs me"). One question at a time. The session also starts it itself (`Main thread` output style). |
 
 Other skills fire on their own descriptions: `my-feature-flow` (starting a change), `my-review`
 (reviews), `my-decision-log` (a settled decision), `my-consistency-sweep` (on request), `my-worktree-cleanup` (stale worktrees: list, then remove the ones I approve).

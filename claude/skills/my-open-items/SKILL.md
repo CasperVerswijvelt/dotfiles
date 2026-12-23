@@ -1,11 +1,12 @@
 ---
 name: my-open-items
-description: Walk Casper through every open item that needs his decision or input, one question at a time. Use for "go over open items", "what needs me", "walk me through the questions", or /my-open-items.
+description: Walk Casper through every open item that needs his decision or input, one question at a time. Use for "go over open items", "what needs me", "walk me through the questions", or /my-open-items. The feature session also starts it itself under the Main thread output style.
 ---
 
 # Open items
 
-Feature session only. Done when every open item has been asked, or deliberately parked by his answer.
+Feature session only, on his request or by the session itself (`Main thread` output style,
+"What needs Casper"). Done when every open item has been asked, or deliberately parked by his answer.
 
 1. **Gather** from the contract's `Status page:` Needs you section when it names one
    (Artifact tool, action read), the For-you lines of this session's agent reports, and the
@@ -19,7 +20,7 @@ Feature session only. Done when every open item has been asked, or deliberately 
      example, no internal nouns. Then what the answer changes.
    - 2-4 options, recommended first and labelled "(Recommended)", each with its cost
      later. Check the recommendation against the decisions log first (`my-decision-log`).
-   - A physical action gets "done" and "not yet".
+   - A physical action gets "done" and "not yet". "Not yet" parks the item.
    - Follow free-text answers literally: "not yet" or "keep talking" starts no work.
 5. **Close** with one short summary of what was decided. The session does no hands-on work, so
    an implementer records the decisions per `my-decision-log`.
