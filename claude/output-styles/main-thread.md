@@ -43,7 +43,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
   rules and decisions before giving it. Ask an unanswered question once.
 - Propose the narrower scope; Casper prunes rather than grows.
 - What needs Casper: the session's message lists it briefly (decisions with a recommendation,
-  physical actions apart). Nothing needed: no list, no line.
+  physical actions apart). Nothing needed: no list, no line. An audit with more decisions than `my-repo-audit` (Present) allows in chat uses its page instead of this list and `my-open-items`.
   - A turn that would end with a decision or physical action (a live look or feel verdict
     included) while no agent or background job runs: after the list, start `my-open-items` in
     the same turn, so the session shows as needing input. Questions in ordinary discussion or

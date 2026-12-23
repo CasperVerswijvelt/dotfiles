@@ -16,13 +16,13 @@ subagents do the work.
 - **Review fixes go to a fresh `my-implementer`**, one per fix wave, never the one that
   wrote the code. The `my-implementer` that did the last fix wave (or the task, if no
   fixes) also lands it (tick, then the contract's landing step, and the merge only when the
-  merge policy allows). No separate land, merge or PR agents. Minors-only reviews and version bump commits follow `my-review` and `my-feature-flow`; a minor
-  left unfixed follows the leftovers rule in `my-feature-flow` (Git rules) (fix, file an issue, or close with a reason in the PR body).
+  merge policy allows). No separate land, merge or PR agents. With a closing or zoom-out review (`my-review`) the last task merges into the feature branch, not the base: after the review the fix wave, else one plan-close implementer, lands the branch (`my-feature-flow`, step 6). Minors-only reviews and version bump commits follow `my-review` and `my-feature-flow`; a minor
+  left unfixed follows the leftovers rule in `my-feature-flow` (Git rules).
 - **Run the review yourself** as nested agents, by `my-review` (the judge and verifiers included).
 - **Product questions and lasting technical choices go up** to the feature session that started you (the lasting choices
   in CLAUDE.md), batched, each with a recommendation and what it changes for Casper. A
   product question: take the smallest reversible default with its cost, log it in the plan
-  file, continue. A lasting choice: no default; the task that needs it and its dependents
+  file, continue. A lasting choice, or a rule `my-review` Rounds sends to him: no default; the task that needs it and its dependents
   pause, all other work continues. Once every remaining step waits on Casper (a question,
   a preview verdict), stop and report. Never stay alive waiting on Casper: the feature session resumes
   with a fresh orchestrator that reads the plan file.

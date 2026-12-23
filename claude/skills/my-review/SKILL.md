@@ -23,7 +23,10 @@ judge; no verify step. Split into separate area reviewers (the full set) only fo
 change, a security-relevant change or a new screen. Closing review (wins over the small-diff rule), only when the plan touched sync, data
 or security, or at milestone close: correctness and architecture only, and no judge when
 there are no blockers or majors; the grade then follows from the minor count. A UI-only plan
-gets no closing review.
+gets no closing review. Every plan with several tasks that adds or changes behaviour, UI-only too,
+gets the zoom-out (`my-repo-audit`) over the whole branch before landing, only for rules the branch
+adds a case to (older ones are follow-ups), by the closing review's architecture reviewer (then on Opus), else one
+`my-reviewer` on Opus. Its findings count in the branch's grade and follow Rounds.
 Reviewers read code and, when given, the before/after pair, not a full capture folder or the author's notes.
 
 No review for a clean merge of the base into a branch (no conflict resolved by hand) or a dependency pin bump (a consumer bumping a pinned dependency version, not the release version bump); the full gate before the PR still runs. A merge with hand-resolved conflicts is reviewed.
@@ -31,6 +34,15 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
 1. **Areas**, in parallel, one `my-reviewer` each, blind to each other:
    - **correctness**: logic, state, async, error paths, data loss, trust boundaries.
    - **architecture**: layering, reuse of existing helpers, over-engineering, dead code.
+     A special case that a simpler or existing rule makes unnecessary is a finding, not taste
+     (scenario: the case and that rule): major if duplicated or unasked complexity (Severity),
+     else minor. A rule that changes a recorded decision or costs a user something is "Ask Casper", unfixed.
+     For an added special case, exception, retry or stored flag, look up its rule: one `git log`
+     search (`-S` or `-L`) in the touched files and one grep of the decisions log. Third or later
+     for that rule, counting earlier changes (an exception to "caused by this change"), and a
+     simpler rule covering the cases can be named: the rule is the finding, a major, handled as
+     Rounds says. None can: one uncounted report line. A rule Casper keeps closes it: logged, not
+     filed, and not raised again for the same reason.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
      Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
@@ -62,8 +74,8 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
 A finding is caused by this change: a line it adds or changes, or a regression it
 causes elsewhere (cite both sites and the causal chain). It needs a concrete failure
 scenario and something the reviewer read. A pre-existing bug, a missing feature the
-change never claimed, or a refactor taste is a follow-up, never a finding. Exception: a small
-pre-existing bug in code the change touches is fixed in the PR, not filed; only unrelated or large ones are filed.
+change never claimed, or a refactor taste is a follow-up (filed only as Git rules in `my-feature-flow` allow), never a finding. Exception: a small
+pre-existing bug in code the change touches is fixed in the PR; only unrelated or large ones are follow-ups.
 
 ## Severity
 
@@ -103,9 +115,9 @@ At most two, plus the third round below. What follows a review:
 
 Skip the round-2 verifier when the fix wave touched only minors or docs (12 such runs found nothing).
 
-A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules) (an issue linked from the PR body, or closed with a reason in the Local review section).
+A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules).
 
-Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision.
+Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision. When a fix wave or round 2 brings another edge case of the same rule, even a minor one (the exception to "no minors"), stop patching, also where the above allows another fix, and report the rule with its simpler alternative. A rule Casper decided or a user sees is "Ask Casper": that task pauses, others go on. For a local technical rule the agent picks the simpler one itself, checked by one verifier like any fix.
 
 ## Report
 
