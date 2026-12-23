@@ -69,7 +69,8 @@ shortest sentence that keeps the reason.
 - Weigh every suggested or planned change or addition against its technical cost (code
   added, complexity, upkeep, what it locks in). When that cost is high, it goes to Casper
   as a decision stating the cost, even when the change looks small or was already
-  recommended.
+  recommended. Prefer one consistent, simple rule over many handled cases: a decision that
+  keeps causing edge cases is questioned with Casper, not patched.
 - The project's decisions log takes product decisions and project-specific lasting choices
   only, one line each (`my-decision-log`). Generic workflow rules live in this config and are
   never logged or restated in a project. A decision that belongs to a feature is committed

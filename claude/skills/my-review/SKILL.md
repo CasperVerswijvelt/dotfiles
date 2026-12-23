@@ -31,6 +31,8 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
 1. **Areas**, in parallel, one `my-reviewer` each, blind to each other:
    - **correctness**: logic, state, async, error paths, data loss, trust boundaries.
    - **architecture**: layering, reuse of existing helpers, over-engineering, dead code.
+     Would a simpler or existing rule make added special cases unnecessary? Name it and what
+     a user would lose: a case it covers is a finding by the severities below, not taste.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
      Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
@@ -62,8 +64,8 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
 A finding is caused by this change: a line it adds or changes, or a regression it
 causes elsewhere (cite both sites and the causal chain). It needs a concrete failure
 scenario and something the reviewer read. A pre-existing bug, a missing feature the
-change never claimed, or a refactor taste is a follow-up, never a finding. Exception: a small
-pre-existing bug in code the change touches is fixed in the PR, not filed; only unrelated or large ones are filed.
+change never claimed, or a refactor taste is a follow-up (filed only as Git rules in `my-feature-flow` allow), never a finding. Exception: a small
+pre-existing bug in code the change touches is fixed in the PR; only unrelated or large ones are follow-ups.
 
 ## Severity
 
@@ -103,9 +105,9 @@ At most two, plus the third round below. What follows a review:
 
 Skip the round-2 verifier when the fix wave touched only minors or docs (12 such runs found nothing).
 
-A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules) (an issue linked from the PR body, or closed with a reason in the Local review section).
+A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules).
 
-Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision.
+Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision. When a fix wave or round 2 brings another edge case of the same rule, stop patching, also where the above allows another fix: report the rule and its simpler alternative as "Ask Casper".
 
 ## Report
 

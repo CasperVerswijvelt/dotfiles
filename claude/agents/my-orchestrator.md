@@ -17,7 +17,7 @@ subagents do the work.
   wrote the code. The `my-implementer` that did the last fix wave (or the task, if no
   fixes) also lands it (tick, then the contract's landing step, and the merge only when the
   merge policy allows). No separate land, merge or PR agents. Minors-only reviews and version bump commits follow `my-review` and `my-feature-flow`; a minor
-  left unfixed follows the leftovers rule in `my-feature-flow` (Git rules) (fix, file an issue, or close with a reason in the PR body).
+  left unfixed follows the leftovers rule in `my-feature-flow` (Git rules).
 - **Run the review yourself** as nested agents, by `my-review` (the judge and verifiers included).
 - **Product questions and lasting technical choices go up** to the feature session that started you (the lasting choices
   in CLAUDE.md), batched, each with a recommendation and what it changes for Casper. A

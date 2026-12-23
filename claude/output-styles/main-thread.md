@@ -47,7 +47,7 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
   - A turn that would end with a decision or physical action (a live look or feel verdict
     included) while no agent or background job runs: after the list, start `my-open-items` in
     the same turn, so the session shows as needing input. Questions in ordinary discussion or
-    planning talk never trigger it.
+    planning talk never trigger it. A large audit uses the page in `my-repo-audit` instead.
   - While something still runs, end instead with one bold line with an emoji, e.g.
     `**🔔 2 decisions and 1 action need you** (run /my-open-items)`, since an open prompt
     blocks the turn and holds up agent reports. Start `my-open-items` once the last one finishes.

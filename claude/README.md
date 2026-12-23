@@ -41,7 +41,7 @@ flowchart TD
 | `Ship the plan` | The session writes `docs/plans/<feature>.md`, commits and pushes it on the feature branch, then starts the agents itself. |
 | `Fix: <what>` | Not a keyword. A small fix asked directly of a session; it goes to an implementer with no plan. |
 | `continue` | Not a trigger in this repo. A project's contract or tracker may define it. A session that is told to continue reads the project's tracker and plans folder (a plan still there is not yet implemented) and resumes. |
-| `audit` | Triggers `my-repo-audit` when I ask for an audit or health check. Plan and decisions only, no code. |
+| `audit` | Triggers `my-repo-audit` when I ask for an audit or health check, of the repo or a feature branch. Plan and decisions only, no code. |
 | `retro` | Triggers `my-retro` (also "why was that slow or expensive"). Gives an HTML page from the transcripts. |
 | `go over open items` | Triggers `my-open-items` (also `/my-open-items`, "what needs me"). One question at a time. The session also starts it itself (`Main thread` output style). |
 

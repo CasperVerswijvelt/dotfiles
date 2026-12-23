@@ -1,6 +1,6 @@
 ---
 name: my-repo-audit
-description: Audit a repo with specialist auditors, verify every finding, and turn what survives into a plan of independent PRs plus the product decisions they need. Use only when Casper asks for an audit, a health check or "what should we fix", for the whole repo or since a ref. Audit and plan only.
+description: Audit a repo with specialist auditors, verify every finding, and turn what survives into a plan of independent PRs plus the product decisions they need. Use only when Casper asks for an audit, a health check or "what should we fix", for the whole repo, since a ref, or a feature branch against its base ("final audit of this feature"). Audit and plan only.
 ---
 
 # Repo audit
@@ -10,9 +10,12 @@ say the rough count before starting.
 
 ## 1. Scope
 
-Whole repo, or `since <ref>` (check it with `git rev-parse --verify`; auditors read
-`git diff <ref>...HEAD` plus the code around it). Run from a clean checkout of the
-current base. List open PRs with the host CLI, so nothing in flight is re-found.
+Whole repo, `since <ref>` (check it with `git rev-parse --verify`; auditors read
+`git diff <ref>...HEAD` plus the code around it), or a feature branch against its base
+("final audit of this feature", run before a large feature lands: read like `since <base>`,
+only the specialties it touches). Run from a clean checkout of the
+current base (of the branch, for a feature). List open PRs with the host CLI, so nothing in
+flight is re-found.
 
 ## 2. Audit
 
@@ -29,21 +32,28 @@ and leaked data, tests and CI, product fit. Also these standard areas:
   everywhere; report local copies or near-duplicates of shared components.
 - **UX walk:** walk the product as its user would. Friction is reported as product
   questions with a concrete example, not as fixes.
-- **Zoomed-out architecture:** question the whole system for overengineering. Each finding
-  says what a simpler system looks like and its technical cost. At stage `mvp` (the
-  contract's Stage line) ask it "what would we delete for the actual user count":
-  architecture weight, dead code, features not worth their upkeep. Its deletions are
-  planned first (see 4).
 
 Add the contract's extra areas; drop what the repo has no surface for (a non-UI project
 skips the UI areas). When the focus is architecture, state and concurrency folds into the
 architecture reviewer (they duplicated each other).
 
-Each gets: the scope, the open PRs, the severities in `my-review` (the "caused by
+**Zoom-out**, always, at every scope: one more `my-reviewer` beside the specialties. It lists
+the rules and decisions behind the code and, per rule, the special cases, exceptions, retries,
+stored flags and past fixes (git log) it caused. When one rule caused three or more, the finding is
+the rule, not the cases. Propose a simpler or more consistent one, also when the rule is
+Casper's own decision: consistent behaviour beats exactly the desired behaviour that needs
+many cases. It also questions the whole system for overengineering and, at stage `mvp` (the
+contract's Stage line), asks "what would we delete for the actual user count": architecture
+weight, dead code, features not worth their upkeep.
+Every simplification, from any auditor, states evidence (`file:line`), the smallest version of
+the change, what a user loses in one sentence, net lines, and what it must come before or
+after. Those with minimal or no loss come first.
+
+Each auditor gets: the scope, the open PRs, the severities in `my-review` (the "caused by
 this change" rule does not apply), and these rules: cite a `file:line` you read and a
-concrete failure scenario; check code, not comments; respect recorded decisions; at
+concrete failure scenario; check code, not comments; at
 most 12 findings, most severe first; read-only. A finding that contradicts a recorded
-decision is framed as "decision X costs Y", not as a bug.
+decision is framed as "decision X costs Y", not as a bug: question it, never change it unasked.
 
 ## 3. Verify
 
@@ -55,9 +65,13 @@ a human to settle, the smallest fix and the files it touches.
 
 ## 4. Plan
 
-One `my-reviewer` merges duplicates and groups the kept findings into PRs: one theme
-each, reviewable in one sitting, every PR off the base and independent of the others
-(no stacking). Per PR: title, why, files, screenshots yes/no, overlap with an open PR,
+One `my-reviewer` merges duplicates, groups the kept findings by the rule that causes
+them, and only then plans fixes: a fix that adds a special case only when no simpler rule
+covers it. A rare case found only by reading code, that nobody reported, loses no data and
+is no security risk, is listed in one line as accepted, whatever its severity: not fixed,
+not filed. The fixes go into PRs: one theme each, reviewable in one sitting, every PR off the
+base and independent of the others (no stacking; a feature audit plans tasks on its branch
+instead). Per PR: title, why, files, screenshots yes/no, overlap with an open PR,
 risk, technical cost (low, medium, high: lines and complexity added or removed, upkeep).
 Only findings about stored data, sync, data loss and security are planned into PRs. Every
 other finding goes into one list Casper picks from (a Needs you item), and is not executed
@@ -81,9 +95,16 @@ Every audit, the planner also produces:
 
 ## 5. Present
 
-Counts (reported, kept, needs a human, rejected), the flow map, the exceptions table, the
+Counts (reported, kept, accepted, needs a human, rejected), the flow map, the exceptions table, the
 proposed rules, the PR table, the merge order, then
-the decisions as Needs you items (listed briefly in chat, or the status page when the contract names one). Spot-check two kept findings first.
+the decisions. More than about 8 items to decide: one private interactive page, instead of a
+chat list or `my-open-items`. Per item: what changes for him, the recommended choice marked,
+a one-line reason (always when it is not "merge"), room for feedback (a note without a choice
+is a valid answer), before and after pictures folded; answered items fold away. Fewer: Needs
+you items (`my-open-items`). A recommendation to drop or close something is first checked
+against the decisions log and names the decision it goes against. Spot-check two kept
+findings first.
 
 Afterwards the planned PRs and the findings Casper picked run as plans through
-`my-feature-flow`. A plan entry and its decisions are the input.
+`my-feature-flow`. A plan entry and its decisions are the input. After a cut is made, audit
+the result once: no further bug-hunting rounds on the same code.

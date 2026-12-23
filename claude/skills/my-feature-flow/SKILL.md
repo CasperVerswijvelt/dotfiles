@@ -39,8 +39,9 @@ Agent descriptions follow the rule in `my-orchestrator`.
 - A plan file is deleted once implemented, in the change that implements it (the last
   task's commit or the plan-close step), so no plan ever reaches the base branch.
 - Every leftover from a change is fixed in the PR (small fixes in touched code always are), filed as an issue in the contract's
-  `Follow-ups:` tracker (real work only, one issue each, linked from the PR body), or closed
-  with a one-line reason in the PR body. Notes that are not real work are not filed.
+  `Follow-ups:` tracker (one issue each, linked from the PR body), or closed
+  with a one-line reason in the PR body. File only what a user would notice in a state that
+  really occurs, possible data loss, a security risk or a waived major.
 - Releases: when Casper asks for one, the version bump commit and the release tag go
   directly on the base branch, pushed without a PR. A project's contract can override
   this.
@@ -100,7 +101,7 @@ its cost goes in the plan file.
 decisions log and lists every question an implementer would still have to ask. The feature
 session answers each with Casper or records a default.
 
-**Required plan sections:** scope in and out (scope includes small fixes found in the code the change already touches; only unrelated or large finds become follow-up issues); acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the model rule under Roles applies); every open question
+**Required plan sections:** scope in and out (scope includes small fixes found in the code the change already touches; only unrelated or large finds are follow-ups); acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the model rule under Roles applies); every open question
 with Casper's answer or a stated default; "decide yourself" rules for small details; per look
 check, the device it needs (web, emulator, phone). Look and feel is signed off before
 shipping (mockup on the real UI; a test APK for blur, motion or insets). A worker hitting
@@ -136,7 +137,7 @@ the base if the merge policy allows (through the contract's landing step when it
 push. Run the full gate once first.
 
 **Plan close** is light (on the single-task path the landing implementer does it in its
-landing call and the session only reports): delete the plan file (leftovers follow the leftovers rule under Git rules: fixed, filed as linked issues, or closed with a reason in the PR body), point the tracker at what is next, run the
+landing call and the session only reports): delete the plan file (leftovers follow Git rules), point the tracker at what is next, run the
 contract's `Cleanup` command (with none, remove the task's own worktrees and merged
 branches, with `my-worktree-cleanup`'s script). The same cleanup follows a standalone change.
 Stop what the feature itself used: release its leases (`~/dotfiles/claude/tools/lease android|ios|orb release <owner>`)
