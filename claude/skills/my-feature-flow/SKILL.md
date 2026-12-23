@@ -98,7 +98,7 @@ Questions for Casper are raised here, in preflight. Dependent tasks wait; a defa
 its cost goes in the plan file.
 
 **Plan review**, for every plan including 1 to 2 task plans. Before the plan ships, a clean `my-reviewer` reads the draft with the spec and
-decisions log and lists every question an implementer would still have to ask. The feature
+decisions log and lists every question an implementer would still have to ask, and every special case the plan adds, with any simpler or existing rule that avoids it. The feature
 session answers each with Casper or records a default.
 
 **Required plan sections:** scope in and out (scope includes small fixes found in the code the change already touches; only unrelated or large finds are follow-ups); acceptance tests per task; a task for protocol, sync, migration or security work carries `Model: opus` (the model rule under Roles applies); every open question
@@ -127,7 +127,7 @@ merge or fix wave. A red full gate grades F in the final review.
 
 Commit, then run `my-review` until it passes or round 2 ends (a third round only as `my-review` Rounds allows). Fixes go to a fresh
 implementer and are committed before the next round. The implementer that did the task, or the last fix wave, lands its
-own commit (step 6): no separate land, publish, merge or PR-only agents. Version bump commits get no review.
+own commit (step 6; after a whole-branch review see `my-orchestrator`): no separate land, publish, merge or PR-only agents. Version bump commits get no review.
 A fix after a failed land is a fix wave (gets the review rules) only if it changes more than the failing test.
 
 ## 6. Land
@@ -148,7 +148,7 @@ archive the session on claude.ai and delete its worktree. Closing a session is C
 **Milestone close** (the contract's milestone, or Casper's call) is the heavy one: the
 contract's full gate once, in the landing step of the last task; the full status rewrite;
 a review over the whole milestone per `my-review`. A plan that touched sync, data or
-security also gets a closing review at its own close; other plans get none.
+security also gets a closing review at its own close; other plans get none (the zoom-out review in `my-review` is separate).
 
 **mature**:
 1. Changelog entry, when the project keeps one (one line).

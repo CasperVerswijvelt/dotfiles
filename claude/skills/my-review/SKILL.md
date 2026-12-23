@@ -23,7 +23,9 @@ judge; no verify step. Split into separate area reviewers (the full set) only fo
 change, a security-relevant change or a new screen. Closing review (wins over the small-diff rule), only when the plan touched sync, data
 or security, or at milestone close: correctness and architecture only, and no judge when
 there are no blockers or majors; the grade then follows from the minor count. A UI-only plan
-gets no closing review.
+gets no closing review. Every plan with several tasks that adds or changes behaviour, UI-only too,
+gets one Opus `my-reviewer` over the whole branch before landing, for the zoom-out only
+(`my-repo-audit`, findings as in architecture below). A single-task change gets no such review.
 Reviewers read code and, when given, the before/after pair, not a full capture folder or the author's notes.
 
 No review for a clean merge of the base into a branch (no conflict resolved by hand) or a dependency pin bump (a consumer bumping a pinned dependency version, not the release version bump); the full gate before the PR still runs. A merge with hand-resolved conflicts is reviewed.
@@ -34,6 +36,9 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
      A special case that a simpler or existing rule makes unnecessary is a finding, not taste
      (scenario: the case and that rule): major if duplicated or unasked complexity (Severity),
      else minor. A rule that changes a recorded decision or costs a user something is "Ask Casper", unfixed.
+     For an added special case, exception, retry or stored flag, look up its rule in git log and
+     the decisions log. Third or later for that rule, counting earlier changes (an exception to
+     "caused by this change"): the rule is the finding, a major, handled as Rounds says for a rule.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
      Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
