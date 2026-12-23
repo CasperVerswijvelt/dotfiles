@@ -8,6 +8,11 @@ once, a prompt blocks.
 A safe rm mixed with other commands is denied too, so that it is retried alone and allowed, and so
 is an rm in a command this lexer cannot parse.
 
+Also denies, with or without rm, a live unquoted zsh expansion with flags (`${(f)x}`, also in
+arithmetic), which Claude Code prompts for too. The broad rules, in their own section below,
+deny more: `${(` in double quotes and unquoted-delimiter heredocs, and a container rm next to a
+`sh -c` script.
+
 Everything else passes through (no output) so the normal permission flow applies.
 """
 import json
@@ -31,12 +36,19 @@ XARGS_REASON = ("xargs hides rm's targets: list literal absolute paths in a plai
                 "`find <dir> ... -delete`.")
 CRIT_REASON = ("rm on /, a top level folder, your home, or a glob right under one of these or your working "
                "directory prompts even in bypass mode: name the files or a deeper folder.")
+ZSH_REASON = ('Claude Code prompts for zsh expansion flags like ${(f)x} even in bypass mode. Split lines '
+              'with `while IFS= read -r x; do [ -n "$x" ] || continue; ...; done <<< "$D"`, run other zsh '
+              "code from a file (write it with <<'EOF', then `zsh <file>`), and quote literal text with ' "
+              "or <<'EOF'.")
+FLAGGED = re.compile(r"\\.|\$\$|(\$\{\()")  # group 1: ${( that is not escaped and not after $$
 # rm in command position, for commands the lexer gives up on. Linear: a path cannot run past the next anchor.
 RM_WORD = re.compile(r"(?:^|[;&|\n(){`]|\b(?:do|then|else|sudo)\b[ \t])[ \t]*(?:[^\s;&|(){`]*/)?(?:rm|rmdir)(?=[\s;&|)`]|$)")
-HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'([^']*)'|"([^"]*)"|([^\s;&|<>()]+))""")
+HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^']*'|"[^"]*"|\\.|[^\s;&|<>()'"\\])+)""")  # the delimiter word
+QUOTING = re.compile(r"""'([^']*)'|"([^"]*)"|\\(.)""")
 MOUNTS = ("/mnt", "/Volumes", "/media")
 FLAGS = re.compile(r"^-[rRfvdI]+$")
 SHELLS = ("bash", "sh", "zsh", "dash")
+SHELL_C = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*")
 # wrapper: (short options taking a value, long ones, operands before the command)
 WRAPPERS = {
     "sudo": ("CDghpRrTtUu", ("--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host",
@@ -76,18 +88,24 @@ def paren_pairs(cmd):
     return pairs
 
 
-def split(cmd):
+def split(cmd, flagged=None):
     """Split into (segments, ok, inner). A segment is a list of Tok tokens (str with a dyn flag).
 
     Splits on unquoted ; & | newline. inner holds the segments inside $( ) and backticks. ok is
     False when the command uses redirects, substitutions, variables or anything this lexer does
     not model. Comments and heredoc bodies are skipped. Raises ValueError when it cannot parse.
+    flagged, when given, gets (position, quoted) for each `${(` the shell expands. quoted: in
+    double quotes or a heredoc body.
     """
     segs, inner = [], []
     ok = True
     pending = []  # (delimiter, strip tabs) of heredocs waiting for the next newline
     n = len(cmd)
     pairs = paren_pairs(cmd)
+
+    def flag(start, end, quoted=False):
+        if flagged is not None:
+            flagged.extend((m.start(1), quoted) for m in FLAGGED.finditer(cmd, start, end) if m[1])
 
     def arithmetic_end(i):
         """Index after the (( ... )) whose first paren is at i, or None when it is not arithmetic."""
@@ -97,10 +115,14 @@ def split(cmd):
     def quoted(i):
         """Index of the double quote closing the one before i."""
         while i < n and cmd[i] != '"':
-            if cmd[i] == "\\":
+            if cmd[i] == "\\" or cmd.startswith("$${", i):
                 i += 2
-            elif cmd.startswith("$((", i) and arithmetic_end(i + 1):
-                i = arithmetic_end(i + 1)
+                continue
+            flag(i, i + 3, True)
+            if cmd.startswith("$((", i) and arithmetic_end(i + 1):
+                j = arithmetic_end(i + 1)
+                flag(i, j, True)
+                i = j
             elif cmd.startswith("$(", i):
                 i = lex(i + 2, ")") + 1
             elif cmd[i] == "`":
@@ -112,7 +134,7 @@ def split(cmd):
         return i
 
     def heredoc_bodies(i, close):
-        for delim, tabs in pending:
+        for delim, tabs, expands in pending:
             while i < n:
                 j = cmd.find("\n", i)
                 start, line, i = (i, cmd[i:], n) if j < 0 else (i, cmd[i:j], j + 1)
@@ -122,6 +144,8 @@ def split(cmd):
                 if close == ")" and bare.startswith(delim + ")"):
                     i = start + len(line) - len(bare) + len(delim)
                     break
+                if expands:
+                    flag(start, start + len(line), True)
         pending.clear()
         return i
 
@@ -168,9 +192,9 @@ def split(cmd):
             if cmd.startswith("<<", i):
                 m = HEREDOC.match(cmd, i)
                 if m:
-                    dash, single, double, plain = m.groups()
-                    delim = plain.replace("\\", "") if plain is not None else single if single is not None else double
-                    pending.append((delim, bool(dash)))
+                    dash, word = m.groups()
+                    delim = QUOTING.sub(lambda q: q[1] or q[2] or q[3] or "", word)
+                    pending.append((delim, bool(dash), not QUOTING.search(word)))  # any quoting: no expansion
                     ok = False
                     end_tok()
                     i = m.end()
@@ -178,6 +202,7 @@ def split(cmd):
             if cmd.startswith("$((", i) or (cmd.startswith("((", i) and not has and not toks):
                 j = arithmetic_end(i + (c == "$"))
                 if j:
+                    flag(i, j)
                     opaque("(())", cmd[i:j], c == "$")
                     i = j
                     continue
@@ -221,6 +246,7 @@ def split(cmd):
             if c in "$<>()":
                 ok = False
                 depth += {"(": 1, ")": -1}.get(c, 0)
+            flag(i, i + 3)
             if c == "$" or (c == "~" and not has):
                 dyn = True
             if c in ";&|\n":
@@ -348,6 +374,11 @@ def command_name(seg, i):
     return os.path.basename(str(seg[i]).lstrip("({"))
 
 
+def takes_value(option):
+    """True for a shell option whose value is the next word."""
+    return option in ("--rcfile", "--init-file") or re.fullmatch(r"[-+][a-zA-Z]*[oO]", option) is not None
+
+
 def inner_scripts(seg):
     """Scripts this segment hands to a local shell: sh -c, eval, trap."""
     i = command_index(seg)
@@ -362,8 +393,8 @@ def inner_scripts(seg):
     if name in SHELLS:
         command, k = False, 0
         while k < len(args) and args[k][:1] in ("-", "+"):
-            command = command or re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", args[k]) is not None
-            k += 2 if args[k] in ("--rcfile", "--init-file") or re.fullmatch(r"[-+][a-zA-Z]*[oO]", args[k]) else 1
+            command = command or SHELL_C.fullmatch(args[k]) is not None
+            k += 2 if takes_value(args[k]) else 1
         return [a.raw for a in args[k:k + 1]] if command else []
     return []
 
@@ -477,6 +508,51 @@ def script_denial(script, cwd, budget, depth):
     return denial(segs + inner, cwd, budget, depth)
 
 
+# ---------------------------------------------------------------------------------------------
+# BROAD RULES (2026-12-23)
+# These deny some commands that would run fine, on purpose: a retry costs seconds, a prompt
+# stalls a session. Unneeded denies among 16655 Bash commands of 4 days that ran unprompted
+# (prompts taken from the bridge logs):
+#   container rm next to a sh -c script: 17
+#   ${( in double quotes or an unquoted-delimiter heredoc (ZSH_REASON): 0
+# To go back to the narrow behaviour, remove this section, the broad_denial call in decide(), the
+# docstring's sentence on the broad rules and the `docker rm` half of the sentence in CLAUDE.md.
+# ---------------------------------------------------------------------------------------------
+SHELL_C_REASON = ("Claude Code prompts for a container rm next to a sh -c script: run the rm as its own command, "
+                  "and put the script in a file that is copied or mounted in (`docker exec c sh /x.sh`).")
+# docker rm, $D rm, docker compose/network/... rm
+CONTAINER_RM = re.compile(r"(?:\bdocker|\$\{?\w+\}?\"?)(?: (?:compose(?: -[fp] \S+)*|container|image|network|volume))?"
+                          r" +rm(?![\w-])")
+
+
+def runs_shell_c(seg):
+    """True when a word of this segment starts a `sh -c` script, also behind docker exec."""
+    shell = command = value = False
+    for w in seg:  # one pass, the options read as in inner_scripts
+        if value:
+            value = False
+        elif shell and w[:1] in ("-", "+"):
+            command = command or SHELL_C.fullmatch(w) is not None
+            value = takes_value(w)
+        elif command:
+            return True
+        else:
+            shell = os.path.basename(w) in SHELLS
+    return False
+
+
+def broad_denial(cmd, segs, flagged):
+    """Reason to deny under a broad rule, or None."""
+    if any(quoted for _, quoted in flagged):
+        return ZSH_REASON
+    if CONTAINER_RM.search(cmd) and any(runs_shell_c(s) for s in segs):
+        return SHELL_C_REASON
+    return None
+
+
+# ------------------------------------ end of broad rules -------------------------------------
+
+
 def decide(data):
     """Return ('deny', reason), ('allow', reason) or None."""
     if not isinstance(data, dict) or data.get("tool_name") != "Bash":
@@ -484,15 +560,21 @@ def decide(data):
     cmd = (data.get("tool_input") or {}).get("command")
     if not isinstance(cmd, str):
         return None
+    flagged = []
     try:
-        segs, ok, inner = split(cmd)
+        segs, ok, inner = split(cmd, flagged)
     except Exception:
         return ("deny", UNPARSED_REASON) if RM_WORD.search(cmd) else None
     for i, s in enumerate(segs):
         if s[0] in ("cd", "pushd") and i < len(segs) - 1:
             return "deny", CD_REASON
+    if any(not quoted for _, quoted in flagged):
+        return "deny", ZSH_REASON
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
     reason = denial(segs + inner, cwd, [MAX_SCRIPT_CHARS])
+    if reason:
+        return "deny", reason
+    reason = broad_denial(cmd, segs + inner, flagged)
     if reason:
         return "deny", reason
     if ok and segs and all(safe_rm(s) for s in segs):

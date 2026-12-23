@@ -254,6 +254,55 @@ CASES = [
     ("bash --init-file f -c 'rm $X'", "deny"),
     ("bash -c $'\\trm $X'", "deny"),
     ("bash -c $'rm\\t$X'", "deny"),
+    # live zsh expansion flags prompt even without an rm
+    ('for d in ${(f)D}; do grep x "$d"; done', "deny"),
+    ("tool --apply ${(f)L} 2>&1 | tail", "deny"),
+    ('A=(); for h in ${(f)H}; do A+=("$h"); done', "deny"),
+    ("ns=(${(k)ref})", "deny"),
+    ('echo "$(print ${(f)D})"', "deny"),
+    ("x=$(print ${(f)D})", "deny"),
+    ("echo ${x:-${(f)y}}", "deny"),
+    ("cat <<'EOF'\nx\nEOF\necho ${(f)D}", "deny"),
+    ("cat > a.dart <<'EOF'\nprint('${(await x).y}');\nEOF", None),
+    ("echo '${(f)D}'", None),
+    ("python3 -c 'print(\"${(a)}\")'", None),
+    ("ls  # ${(f)D}", None),
+    ("echo $(( ${(c)#x} + 1 ))", "deny"),
+    ("(( n = ${(c)#x} ))", "deny"),
+    ("echo \\${\\(f\\)D}", None),
+    ("echo $'${(f)D}'", None),
+    ("zsh -c 'print ${(f)D}'", None),
+    ('echo ${x} ${x:-y} ${#a[@]} "${a[@]}" $(ls) ${${x}#y}; a=(b c); echo ${a[1]}', None),
+]
+
+# The broad rules' section in the hook: drop this table and its test together with it.
+BROAD_CASES = [
+    # ${( in double quotes and in heredocs the shell expands
+    ('echo "${(f)D}"', "deny"),
+    ('echo "${x:-"${(f)D}"}"', "deny"),
+    ('echo "\\${(f)D} $${(w)}"', None),
+    ("echo \"$(echo '${(f)D}')\"", None),
+    ("cat <<EOF\n${(f)x}\nEOF", "deny"),
+    ("python3 - <<-EOF\n\tprint('${(F)out}')\n\tEOF", "deny"),
+    ("x=$(cat <<EOF\n${(f)x}\nEOF\n)", "deny"),
+    ("cat <<\\EOF\n${(f)x}\nEOF", None),
+    ('cat <<"EOF"\n${(f)x}\nEOF', None),
+    ("cat <<EOF\n\\${(f)x} $${(w)}\nEOF", None),
+    ('echo "$(( ${(c)#x} + 1 ))"', "deny"),
+    ('cat <<E"O"F\n${(f)x}\nEOF', None),
+    ('cat <<E"O"F\nx\nEOF\necho ${(f)D}', "deny"),
+    # a container rm next to a live sh -c script prompts
+    ("docker rm -f c; docker exec d sh -c 'ls >/x'", "deny"),
+    ("D=/usr/local/bin/docker; $D rm -fv c >/dev/null; $D exec d sh -c 'echo $? > /x'", "deny"),
+    ("/usr/local/bin/docker compose -f a.yml rm -sf; docker exec d bash -lc ls", "deny"),
+    ("docker exec d sh -c 'docker rm -f x'", "deny"),
+    ("cat > l.sh <<'EOF'\ndocker network rm n\nEOF\n$D exec d sh -c ls", "deny"),
+    ("docker rm -f c", None),
+    ("docker run --rm x sh -c ls", None),
+    ("docker rm -f c; docker exec d sh /x.sh", None),
+    ("cat > x.sh <<'EOF'\ndocker rm -f x\nEOF\ndocker cp x.sh d:/x.sh && docker exec d sh /x.sh", None),
+    ("git rm a; docker exec d sh -c ls", None),
+    ("git commit -m 'docker rm and sh -c'", None),
 ]
 
 spec = importlib.util.spec_from_file_location("bash_guard", HOOK)
@@ -272,6 +321,7 @@ SLOW = [
     # over the inner script budget: the unparsed rule
     ("bash -c '" + ":;" * 60_000 + "rm $X'", "deny"),
     ("bash -c '" + ":;" * 60_000 + "ls'", None),
+    ("docker rm c; x " + "sh -o " * 20_000, None),
 ]
 
 
@@ -285,7 +335,13 @@ def run(stdin, timeout=None):
 
 class BashGuardTest(unittest.TestCase):
     def test_table(self):
-        for cmd, want in CASES:
+        self.check(CASES)
+
+    def test_broad_rules(self):
+        self.check(BROAD_CASES)
+
+    def check(self, cases):
+        for cmd, want in cases:
             data = {"tool_name": "Bash", "tool_input": {"command": cmd}}
             direct = guard.decide(data)  # main() swallows exceptions, which would look like a pass
             self.assertEqual(direct and direct[0], want, cmd)
