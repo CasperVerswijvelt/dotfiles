@@ -20,3 +20,4 @@ The log is the file the contract names, else `docs/decisions.md` (create it with
 - **Archive** once it passes about 100 lines: move superseded and settled-and-encoded
   entries to `docs/decisions-archive.md` until the active list is about 60 lines, and leave
   a pointer line. Never drop a line.
+- **Merge** lines into one rule only with Casper's approval; the originals go to the archive.

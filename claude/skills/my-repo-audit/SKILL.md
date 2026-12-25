@@ -27,7 +27,7 @@ components, expensive work in build), copy and accessibility, docs against code,
 and leaked data, tests and CI, product fit. Also these standard areas:
 - **UI guidelines:** are there written and test-enforced rules for which component serves
   which goal, spacing, radii, button hierarchy, sheets vs pages vs dialogs, scroll-behind?
-  Report gaps, contradictions and unenforced rules, and propose the missing ones.
+  Report gaps and unenforced rules, and propose the missing ones.
 - **Visual consistency and widget reuse:** the same kind of thing looks the same
   everywhere; report local copies or near-duplicates of shared components.
 - **UX walk:** walk the product as its user would. Friction is reported as product
@@ -44,6 +44,14 @@ the rule, not the cases. Propose a simpler or more consistent one (`CLAUDE.md`, 
 decisions), also when the rule is Casper's own decision. It also questions the whole system for overengineering and, at stage `mvp` (the
 contract's Stage line), asks "what would we delete for the actual user count": architecture
 weight, dead code, features not worth their upkeep.
+
+**Rule check**, always, at every scope: one more `my-reviewer`, or one per area for a large rule set, gives
+every active rule (decisions log, the project's `CLAUDE.md` files, UI guidelines) one verdict: followed, broken
+(`file:line`), contradicts another (name it) or outdated. Verdicts are uncapped and all but followed are findings.
+A rule a green test enforces is followed. A `since` or feature scope checks all rules, but only against what it
+touched. A broken rule is fixed (step 4) or dropped; dropping or changing a rule is Casper's decision. A log past
+the size in `my-decision-log` is a finding too: propose merging decisions into fewer rules.
+
 Every simplification, from any auditor, states evidence (`file:line`), the smallest version of
 the change, what a user loses in one sentence, net lines, and what it must come before or
 after. Those with minimal or no loss come first.
@@ -51,7 +59,7 @@ after. Those with minimal or no loss come first.
 Each auditor gets: the scope, the open PRs, the severities in `my-review` (the "caused by
 this change" rule does not apply), and these rules: cite a `file:line` you read and a
 concrete failure scenario; check code, not comments; at
-most 12 findings, most severe first; read-only. A finding that contradicts a recorded
+most 12 findings, most severe first; read-only. A finding that argues against a recorded
 decision is framed as "decision X costs Y", not as a bug: question it, never change it unasked.
 
 ## 3. Verify
@@ -91,7 +99,8 @@ Every audit, the planner also produces:
   option: make it fit (how, cost), remove (impact), or keep as a recorded exception with
   the trigger that ends it.
 - Proposed long-term rules, each marked test-enforced (which test, and how) or
-  reviewer-enforced.
+  reviewer-enforced. A rule found broken, or that keeps
+  slipping, gets a test proposed when a cheap one can hold it.
 
 ## 5. Present
 
@@ -103,6 +112,10 @@ room for feedback (a note without a choice is a valid answer), before and after 
 answered items fold away. Fewer: Needs you items (`my-open-items`). A recommendation to drop or
 close something is first checked against the decisions log and names the decision it goes against.
 Spot-check two kept findings first.
+
+Include the score: active rules, exceptions and production lines (generated code apart), before (the audit's
+base) and after. Fill in after once the planned PRs have landed, report it to Casper then, and give one
+sentence on why for any number that went up.
 
 Afterwards the planned PRs and the findings Casper picked run as plans through
 `my-feature-flow`. A plan entry and its decisions are the input. After a simplification lands,
