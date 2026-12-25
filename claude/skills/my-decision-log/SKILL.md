@@ -14,12 +14,12 @@ The log is the file the contract names, else `docs/decisions.md` (create it with
 
 Before writing a line, in this order (what Casper asks to remember is always written):
 
-1. Write nothing when a rule or test already says it, or when the code shows it (a wording, a
-   default value, a size, a one-off step) and nobody would undo it by mistake. The reason goes in
-   the commit or PR.
-2. It is an exception to an existing rule, or narrows or contradicts one: add no line. Propose to
+1. It is an exception to an existing rule, or narrows or contradicts one: add no line. Propose to
    Casper to change the rule so it covers the case, or to drop the exception. Once he agrees, or if
    his answer already said so, edit that rule where it is written.
+2. Write nothing when a rule or test already says it, or when the code shows it (a wording, a
+   default value, a size, a one-off step) and nobody would undo it by mistake. The reason goes in
+   the commit or PR.
 3. Only what is left, a choice someone would otherwise undo or get wrong later, becomes a line,
    written as a rule with its scope: `- YYYY-MM-DD · <rule> · <why>`, in the same commit as
    the change it governs, when there is one.
