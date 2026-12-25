@@ -67,4 +67,4 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 ## Roles and memory
 
 - Roles and the model each agent gets: `my-feature-flow` (Roles). Read it before starting an agent.
-- Memory: auto memory is off. Nothing is remembered unless Casper asks. When he asks to remember something, write it into the repo: a settled decision per `my-decision-log`, a project rule in its CLAUDE.md, a procedure in a skill, a generic workflow rule in `claude/CLAUDE.md` in the dotfiles. Never a memory file.
+- Memory: auto memory is off. Nothing is remembered unless Casper asks. What he asks to remember is always written, into the repo: a settled decision per `my-decision-log`, a project rule in its CLAUDE.md, a procedure in a skill, a generic workflow rule in `claude/CLAUDE.md` in the dotfiles. Never a memory file.

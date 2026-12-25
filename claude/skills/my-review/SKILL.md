@@ -42,7 +42,8 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
      for that rule, counting earlier changes (an exception to "caused by this change"), and a
      simpler rule covering the cases can be named: the rule is the finding, a major, handled as
      Rounds says. None can: one uncounted report line. A rule Casper keeps closes it: noted in that
-     rule (`my-decision-log`), not filed, and not raised again for the same reason.
+     rule, or in a new log line when it is written nowhere (`my-decision-log`), not filed, and not
+     raised again for the same reason.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
      Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.

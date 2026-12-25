@@ -37,7 +37,9 @@ Agent descriptions follow the rule in `my-orchestrator`.
   never `--force`). Never remove one holding uncommitted or unpushed work. Leftovers: the
   `my-worktree-cleanup` skill.
 - A plan file is deleted once implemented, in the change that implements it (the last
-  task's commit or the plan-close step), so no plan ever reaches the base branch.
+  task's commit or the plan-close step), so no plan ever reaches the base branch. Before it
+  is deleted, each unanswered default is copied into the report's For you line and the PR or MR
+  description, when there is one.
 - Every leftover from a change is fixed in the PR (small fixes in touched code always are), filed as an issue in the contract's
   `Follow-ups:` tracker (one issue each, linked from the PR body), or closed
   with a one-line reason in the PR body. File only what a user would notice in a state that

@@ -73,7 +73,7 @@ shortest sentence that keeps the reason.
   a decision that keeps causing edge cases is questioned with Casper, not patched.
 - The project's decisions log takes rules, not answers: product decisions and project-specific
   lasting choices only, one line each (`my-decision-log`). Generic workflow rules live in this
-  config and are never logged or restated in a project. A decision that belongs to a feature is
+  config and are never logged or restated in a project. A log line that belongs to a feature is
   committed on that feature's branch and lands with its PR or MR; only one with no feature gets a
   docs PR of its own.
 - This config stays generic and works in any project. Nothing project- or employer-specific
