@@ -34,8 +34,8 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
     cross-module API, new dependency or platform, security or privacy model, anything
     costly to undo once shipped or once data exists; see the cost rule under Rules and
     decisions): a Needs you item with a recommendation and what each
-    option costs later. Once settled, it goes in the decisions log. A project's contract
-    can add to this list.
+    option costs later. Once settled, `my-decision-log` says whether it gets a line in the
+    log. A project's contract can add to this list.
 - A question that exists only because something is broken is a bug: diagnose it to the cause.
 - Batch questions, each saying what exists now, what the answer changes for him and
   what each option costs later. Describe the current state in Casper's words with a
@@ -67,4 +67,4 @@ Lead with the result. No preamble, narration or closing recap; answer simple que
 ## Roles and memory
 
 - Roles and the model each agent gets: `my-feature-flow` (Roles). Read it before starting an agent.
-- Memory: auto memory is off. Nothing is remembered unless Casper asks. When he asks to remember something, write it into the repo: a settled decision in the decisions log (`my-decision-log`), a project rule in its CLAUDE.md, a procedure in a skill, a generic workflow rule in `claude/CLAUDE.md` in the dotfiles. Never a memory file.
+- Memory: auto memory is off. Nothing is remembered unless Casper asks. When he asks to remember something, write it into the repo: a settled decision per `my-decision-log`, a project rule in its CLAUDE.md, a procedure in a skill, a generic workflow rule in `claude/CLAUDE.md` in the dotfiles. Never a memory file.

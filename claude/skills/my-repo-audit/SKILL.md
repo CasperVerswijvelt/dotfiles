@@ -98,8 +98,8 @@ Every audit, the planner also produces:
   syncs or communicates data). It is the yardstick for findings.
 - An exceptions table: each place that deviates from that flow, with `file:line`, why it
   deviates, its existence cost (low, medium, high: lines, complexity, upkeep) and one
-  option: make it fit (how, cost), remove (impact), or keep as a recorded exception with
-  the trigger that ends it.
+  option: make it fit (how, cost), remove (impact), or keep it, written into its rule
+  (`my-decision-log`) with the trigger that ends it.
 - Proposed long-term rules, and existing ones found broken or slipping, each marked test-enforced (which test,
   and how; only if cheap) or reviewer-enforced.
 
