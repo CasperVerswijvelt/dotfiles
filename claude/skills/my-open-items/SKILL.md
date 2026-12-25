@@ -23,7 +23,8 @@ Feature session only, on his request or by the session itself (`Main thread` out
    - A physical action gets "done" and "not yet". "Not yet" parks the item.
    - Follow free-text answers literally: "not yet" or "keep talking" starts no work.
 5. **Close** with one short summary of what was decided. The session does no hands-on work, so
-   an implementer records the decisions per `my-decision-log`.
+   an implementer writes each answer where its question came from (plan or tracker), and logs it
+   only as `my-decision-log` says.
    Then, when there is a status page, update it: answered items leave Needs you, decisions go to Done this
    session. Start work only for what he approved. Pass answers to an agent only after
    every free-text question in his answers is answered and he confirmed; agreeing with his

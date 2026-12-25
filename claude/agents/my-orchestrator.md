@@ -41,7 +41,7 @@ End with a completion report of at most 5 lines, which the feature session conde
 Shipped: <what changed, one line>
 Where: <branch, PR or merge commit>
 Review: <grade> after <n> rounds
-Defaults taken: <n, see plan file>
+Defaults taken: <n, unanswered ones under For you>
 Open: <what is left, or none>
 ⚠️ For you: <decisions, each with a recommendation>
 ```

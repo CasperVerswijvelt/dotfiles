@@ -23,7 +23,7 @@ genuine exceptions, and never restates a generic rule from the personal config.
 - Pair tool: <skill or command and output folder, or none>   # before/after captures: for PR screenshots (`my-pr-screenshots`), and on Casper's request or at his milestone check
 - Tests: <override of the default test rule in CLAUDE.md, or omit>   # optional
 - Versioning: bump only on main when releasing
-- Decisions log: docs/decisions.md   # product decisions and project-specific lasting choices only; never generic workflow rules
+- Decisions log: docs/decisions.md   # rules, not answers (my-decision-log); never generic workflow rules
 - Status page: <artifact url>   # optional; without it the feature session lists what needs Casper in chat
 - Follow-ups: GitHub issues via `gh issue create`, one each, linked from the PR body   # where leftovers are filed (`my-feature-flow`, Git rules); default: the host's issue tracker
 - Review pitfalls: <blockers and majors specific to this project, or the file that lists them>
