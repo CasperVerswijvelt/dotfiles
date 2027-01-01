@@ -44,6 +44,9 @@ Agent descriptions follow the rule in `my-orchestrator`.
   `Follow-ups:` tracker (one issue each, linked from the PR body), or closed
   with a one-line reason in the PR body. File only what a user would notice in a state that
   really occurs, possible data loss, a security risk or a waived major.
+- A fix's PR or MR body says whether it adds or removes a special case, or neither. Adding one
+  needs Casper's OK first (a default is not one), unless it prevents data loss, a security risk,
+  a wrong result, a crash, a hang or a lockout.
 - Releases: when Casper asks for one, the version bump commit and the release tag go
   directly on the base branch, pushed without a PR. A project's contract can override
   this.
