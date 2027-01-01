@@ -82,7 +82,7 @@ security bug under such a rule is still planned now. A state found only by readi
 and needing an unlikely combination of events, is accepted: not fixed or filed, listed to Casper in
 one folded block to pull from, no question per item. Never accept data loss, a security risk, a
 wrong result, a crash, a hang or a lockout. Every kept finding states its origin,
-from git log: old (there since that code was first written), caused by a fix, or another case of a
+from git log: old (any cause other than a fix), caused by a fix, or another case of a
 patched rule (this one when two fit). The fixes go into PRs: one theme each, reviewable in one
 sitting, every PR off the base and independent of the others (no stacking; a feature audit plans
 tasks on its branch instead). Per PR: title, why, files, screenshots yes/no, overlap with an open
@@ -124,7 +124,8 @@ code), at the audited commit. Write it, that sha and the three origin counts int
 them beside the previous release audit's. The feature session that runs the plan
 recounts once the planned and picked PRs have landed, before the plan file is deleted, and reports before and
 after, with one sentence on why for any number that went up. It then puts the sha, score and origin
-counts in the last PR's body under `## Audit score`, where the next audit reads them.
+counts in the last PR's body under `## Audit score: <scope>`
+(`release <tag>` for a release audit), where the next audit reads them.
 
 Afterwards the planned PRs and the findings Casper picked run as plans through
 `my-feature-flow`. A plan entry and its decisions are the input. After a simplification lands,
