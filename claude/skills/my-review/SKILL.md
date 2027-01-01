@@ -38,13 +38,13 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
      (scenario: the case and that rule): major if duplicated or unasked complexity (Severity),
      else minor. A rule that changes a recorded decision or costs a user something is "Ask Casper", unfixed.
      For an added special case, exception, retry or stored flag, look up its rule: one `git log`
-     search (`-S` or `-L`) in the touched files and one grep of the decisions log. Third or later
-     for that rule, counting earlier changes (an exception to "caused by this change"), and a
-     simpler rule covering the cases can be named: the rule is the finding, a major, handled as
-     Rounds says. None can: one uncounted report line. Past the limit in `my-decision-log` (Growing
-     rules), it is "Ask Casper" either way. A rule Casper keeps closes it: noted in the feature
-     docs, plus a log line when the rule is written nowhere (`my-decision-log`), not filed, and not
-     raised again for the same reason.
+     search (`-S` or `-L`) in the touched files and one grep of the decisions log and feature docs.
+     A written rule past the limit in `my-decision-log` (Growing rules) is "Ask Casper". Otherwise,
+     third or later for that rule, counting earlier changes (an exception to "caused by this
+     change"), and a simpler rule covering the cases can be named: the rule is the finding, a major,
+     handled as Rounds says. None can: one uncounted report line. A rule Casper keeps closes it:
+     noted in the feature docs, plus a log line when the rule is written nowhere
+     (`my-decision-log`), not filed, and not raised again for the same reason.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
      Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
@@ -119,7 +119,7 @@ Skip the round-2 verifier when the fix wave touched only minors or docs (12 such
 
 A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules).
 
-Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision. When a fix wave or round 2 brings another edge case of the same rule, even a minor one (the exception to "no minors"), stop patching, also where the above allows another fix, and report the rule with its simpler alternative. A rule Casper decided, a user sees, or past the limit in `my-decision-log` is "Ask Casper": that task pauses, others go on. For a local technical rule the agent picks the simpler one itself, checked by one verifier like any fix.
+Round 2 reviews only the fix commits plus the open findings (fixed, not fixed, regressed); new blockers count anywhere, new majors only in fixed code, no minors. When round 2 finds a new major in the fixed code, allow one more local fix plus an independent verifier; if it is still open, it goes to Casper as a decision. A third fix and review round (fix plus verifier) may run without asking only when the remaining fix is small and only tightens behaviour (a stricter check, a narrower input). Anything else still open after round 2 goes to Casper as a decision. When a fix wave or round 2 brings another edge case of the same rule, even a minor one (the exception to "no minors"), stop patching, also where the above allows another fix, and report the rule with its simpler alternative. A rule Casper decided or a user sees is "Ask Casper": that task pauses, others go on. For a local technical rule the agent picks the simpler one itself, checked by one verifier like any fix.
 
 ## Report
 
