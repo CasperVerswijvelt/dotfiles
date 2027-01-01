@@ -59,7 +59,8 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
      example UI and product run inside correctness); the area's checks still run.
    - every extra area the contract adds.
 
-   Skip correctness, architecture and UI when no code changed. Each returns
+   Skip correctness, architecture and UI when no code changed. Correctness still runs for a shortened
+   or reworded written rule and compares each such line word by word with the code. Each returns
    `{findings: [{area, severity, file, line, claim, scenario}], followups: []}`.
 2. **Verify**: each blocker and major gets its own fresh reviewer that sees only the claim,
    the cited lines and the diff, and tries to refute it; minors get none. Its verdict is
