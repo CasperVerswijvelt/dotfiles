@@ -47,7 +47,7 @@ No review for a clean merge of the base into a branch (no conflict resolved by h
      (`my-decision-log`), not filed, and not raised again for the same reason.
      Also the gate and docs checks: cite the gate result you are given (fast for a
      task review, full for the final review). Docs and changelog in step with the change.
-     Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings.
+     Also report the net line change of production code, apart from tests and docs, and weigh it against the change's intent. Over-built helpers and dead leftovers are ordinary findings. When the change removes something, check what only existed for it (settings, parameters, branches, fields, tests): what it leaves behind counts as caused by this change.
    - **UI and product** (one area, also where the contract names ui and product as
      extra areas): UI at every supported size, the project's UI rules, copy and l10n.
      Use it as a first-time user would. Can everything created be used? Does
