@@ -70,7 +70,8 @@ shortest sentence that keeps the reason.
   added, complexity, upkeep, what it locks in). When that cost is high, it goes to Casper
   as a decision stating the cost, even when the change looks small or was already
   recommended. A consistent, simple rule beats exact behaviour that needs many handled cases:
-  a decision that keeps causing edge cases is questioned with Casper, not patched.
+  ask Casper before a rule gets a second exception (`my-decision-log`, Growing rules) or a fix adds
+  a special case (`my-feature-flow`, Git rules, names the fixes that need no OK).
 - The project's decisions log takes rules, not answers: product decisions and project-specific
   lasting choices only, one line each (`my-decision-log`). Generic workflow rules live in this
   config and are never logged or restated in a project. A log line that belongs to a feature is

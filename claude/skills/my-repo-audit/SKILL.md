@@ -10,7 +10,9 @@ say the rough count before starting.
 
 ## 1. Scope
 
-Whole repo, `since <ref>` (check it with `git rev-parse --verify`; auditors read
+Release audit: one per release, when Casper asks, always `since` the previous release's tag (whole
+repo when there is none), with every specialty in step 2. He can ask for another audit at any
+scope: whole repo, `since <ref>` (check it with `git rev-parse --verify`; auditors read
 `git diff <ref>...HEAD` plus the code around it), or a feature branch against its base
 ("final audit of this feature", run before a large feature lands: read like `since <base>`,
 only the specialties it touches). Run from a clean checkout of the
@@ -79,7 +81,9 @@ then plans fixes: a fix that adds a special case only when no simpler rule cover
 security bug under such a rule is still planned now. A state found only by reading code, unreported
 and needing an unlikely combination of events, is accepted: not fixed or filed, listed to Casper in
 one folded block to pull from, no question per item. Never accept data loss, a security risk, a
-wrong result, a crash, a hang or a lockout. The fixes go into PRs: one theme each, reviewable in one
+wrong result, a crash, a hang or a lockout. Every kept finding states its origin,
+from git log: old (any cause other than a fix), caused by a fix, or another case of a
+patched rule (this one when two fit). The fixes go into PRs: one theme each, reviewable in one
 sitting, every PR off the base and independent of the others (no stacking; a feature audit plans
 tasks on its branch instead). Per PR: title, why, files, screenshots yes/no, overlap with an open
 PR, risk, technical cost (low, medium, high: lines and complexity added or removed, upkeep).
@@ -98,8 +102,9 @@ Every audit, the planner also produces:
   syncs or communicates data). It is the yardstick for findings.
 - An exceptions table: each place that deviates from that flow, with `file:line`, why it
   deviates, its existence cost (low, medium, high: lines, complexity, upkeep) and one
-  option: make it fit (how, cost), remove (impact), or keep it, written into its rule
-  (`my-decision-log`) with the trigger that ends it.
+  option: make it fit (how, cost), remove (impact), or keep it as its rule's
+  one exception, with the details and the trigger that ends it in the feature docs
+  (`my-decision-log`).
 - Proposed long-term rules, and existing ones found broken or slipping, each marked test-enforced (which test,
   and how; only if cheap) or reviewer-enforced.
 
@@ -115,10 +120,13 @@ close something is first checked against the decisions log and names the decisio
 Spot-check two kept findings first.
 
 Include the score: active rules, exceptions (table rows) and production lines (no tests, docs or generated
-code), at the audited commit. Write it and that sha into the plan. The feature session that runs the plan
+code), at the audited commit. Write it, that sha and the three origin counts into the plan, and present
+them beside the previous release audit's. The feature session that runs the plan
 recounts once the planned and picked PRs have landed, before the plan file is deleted, and reports before and
-after, with one sentence on why for any number that went up.
+after, with one sentence on why for any number that went up. It then puts the sha, score and origin
+counts in the last PR's body under `## Audit score: <scope>`
+(`release <tag>` for a release audit), where the next audit reads them.
 
 Afterwards the planned PRs and the findings Casper picked run as plans through
 `my-feature-flow`. A plan entry and its decisions are the input. After a simplification lands,
-audit the result once: no further bug-hunting rounds on the same code.
+review that change once: no further bug-hunting rounds on the same code.
