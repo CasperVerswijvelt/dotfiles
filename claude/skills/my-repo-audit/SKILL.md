@@ -123,7 +123,7 @@ Include the score: active rules, exceptions (table rows) and production lines (n
 code), at the audited commit. Write it, how it was counted, that sha and the three origin counts into the plan, and present
 them beside the previous release audit's. The feature session that runs the plan
 recounts once the planned and picked PRs have landed, before the plan file is deleted, and reports before and
-after, with one sentence on why for any number that went up. It then puts the sha, score and origin
+after, with one sentence on why for any number that went up. It then puts the sha, score, how it was counted and the origin
 counts in the last PR's body under `## Audit score: <scope>`
 (`release <tag>` for a release audit), where the next audit reads them.
 
