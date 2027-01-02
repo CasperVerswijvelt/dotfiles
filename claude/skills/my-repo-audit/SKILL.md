@@ -120,7 +120,7 @@ close something is first checked against the decisions log and names the decisio
 Spot-check two kept findings first.
 
 Include the score: active rules, exceptions (table rows) and production lines (no tests, docs or generated
-code), at the audited commit. Write it, that sha and the three origin counts into the plan, and present
+code), at the audited commit. Write it, how it was counted, that sha and the three origin counts into the plan, and present
 them beside the previous release audit's. The feature session that runs the plan
 recounts once the planned and picked PRs have landed, before the plan file is deleted, and reports before and
 after, with one sentence on why for any number that went up. It then puts the sha, score and origin

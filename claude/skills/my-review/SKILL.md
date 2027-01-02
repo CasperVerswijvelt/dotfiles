@@ -113,10 +113,8 @@ At most two, plus the third round below. What follows a review:
 | Findings | Fix wave | Round 2 |
 |---|---|---|
 | Only minors | One fresh implementer fixes them; its report closes them | None, no verifier |
-| Blocker or major | One fresh implementer fixes them and the open minors | One verifier confirms the named findings are fixed, and the minors. A full review only when the fix touched concurrency, sync or ordering code. Every major gets a check, except after a docs-only fix wave |
+| Blocker or major | One fresh implementer fixes them and the open minors | One verifier confirms the named findings are fixed, and the minors. A full review only when the fix touched concurrency, sync or ordering code. Every major gets a check |
 | Blocker or major, every finding fixed anyway | Skip verify and judge, send the findings straight to the fix | As above |
-
-Skip the round-2 verifier when the fix wave touched only minors or docs (12 such runs found nothing).
 
 A minor that cannot be fixed cheaply follows the leftovers rule in `my-feature-flow` (Git rules).
 
@@ -139,12 +137,13 @@ Follow-ups: <one line each, or omit>
 ## PR or MR description
 
 Whoever opens or updates the PR or MR ends its description with this block, filled from
-the last round's report. A later round replaces it.
+the reports of all rounds. A later round replaces it.
 
 ```
 ## Review
-Grade: <grade>, round <n>. Blockers <n>, majors <n>, minors <n>.
-Open minors:
-- file:line: one line (or "none")
+Grade: <per round, e.g. B, then A>. Blockers <n>, majors <n>, minors <n>.
+Findings (or "none"):
+- file:line: one line, and how it closed: fixed, waived, kept (why), issue, or open
+Not done: <device test, gate parts not run, or none>.
 Gate: <full gate result, e.g. green, 734 tests>.
 ```

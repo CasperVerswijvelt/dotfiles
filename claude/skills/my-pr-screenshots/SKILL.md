@@ -1,6 +1,6 @@
 ---
 name: my-pr-screenshots
-description: Put before/after screenshots in a PR or MR body. Use when a change at stage mature has a visible UI result (a new screen, control, layout or theming change), when a PR body needs image URLs, or when asked for before/after shots of a PR.
+description: Put before/after screenshots in a PR or MR body. Use when a change at stage mature has a visible UI result (a new screen, or a changed control, layout, theme, icon or text), when a PR body needs image URLs, or when asked for before/after shots of a PR.
 ---
 
 # Screenshots for a PR body
